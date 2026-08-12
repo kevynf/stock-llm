@@ -28,6 +28,7 @@ data = [
 dev = [
   "httpx2>=2.9,<3",
   "pandas>=2.2,<4",
+  "pyarrow>=25,<26",
   "pytest>=8.4,<9",
 ]
 desktop = [
