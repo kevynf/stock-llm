@@ -38,13 +38,43 @@ Routers are transport adapters: they validate request models, call an applicatio
 - Tool execution is selected by server-owned Skills; the model cannot issue SQL, filesystem, shell, network, MCP, or trading commands.
 - Demo data uses a separate, visible mode and is not an automatic fallback for live requests.
 
+## Version source
+
+`[project] version` in `pyproject.toml` is the **only** place the project version is stored. Nothing else keeps a copy; each consumer reads it when needed:
+
+| Location | How it obtains the version |
+| --- | --- |
+| `backend/stockllm/__init__.py` | `importlib.metadata.version("stockllm")` at runtime, generated from `pyproject.toml` by the install step |
+| Desktop installer version | `scripts/build-desktop.ps1` reads `pyproject.toml` and injects it via `tauri build --config` |
+| `src-tauri/tauri.conf.json` | declares **no** `version` field |
+| `src-tauri/Cargo.toml` | declares **no** `version` field (the crate version does not affect the artifact) |
+| `frontend/package.json` | declares **no** `version` field (the frontend never uses its own version) |
+
+Releasing means editing `pyproject.toml` once, then reinstalling the Python package and rebuilding. `test_no_other_manifest_declares_a_version` in `backend/tests/test_api.py` asserts that the other manifests carry no `version` field, so reintroducing a copy fails the build instead of drifting silently.
+
+The version shown in the UI comes from the running backend (`/api/v1/system/diagnostics`), so the sidebar, settings page, and installer all read the same source and cannot disagree.
+
+## Changelog
+
+`CHANGELOG.md` at the repository root follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and is the **only** stored copy of release notes:
+
+- **GitHub Releases** reference it (the workflow already enables `generate_release_notes`).
+- **Developers** read it directly in the repository.
+- **The app** renders it in the "versions and updates" panel by importing it with Vite's `?raw` at build time and parsing it in `frontend/src/lib/changelog.ts`, so the panel works offline and needs no network request.
+
+The parser does not implement Markdown; it recognises only `## [version] - date`, `### group`, and `- item`, and re-joins hard-wrapped continuation lines. `backend/tests/test_changelog.py` validates heading format, ordering, duplicate versions, and executes the parser under Node so a malformed changelog fails the build instead of silently rendering an empty panel.
+
+To release, add a `## [x.y.z] - YYYY-MM-DD` section below `## [Unreleased]`; no code changes are involved.
+
 ## Windows desktop runtime
 
 The Tauri 2 shell launches the PyInstaller API sidecar on a random loopback port, waits for `/api/v1/health`, injects the API origin into the frontend, and terminates the sidecar with the application. Browser development and desktop mode share the same REST/SSE contract.
 
 - A per-launch token is passed through the sidecar environment. JSON requests use `X-StockLLM-Token`; SSE uses a token query parameter only on the event endpoint.
-- The windowed Windows sidecar redirects standard output and error to the null device so third-party progress bars cannot write to invalid handles; application diagnostics continue to use structured rotating logs.
+- The windowed Windows sidecar redirects standard output and error to `%LOCALAPPDATA%\StockLLM\logs\sidecar-stderr.log` rather than the null device, so a PyInstaller onefile extraction or import failure leaves a readable traceback; application diagnostics continue to use structured rotating logs.
 - Packaged data is stored under `%LOCALAPPDATA%\StockLLM`. The NSIS uninstaller does not remove this directory.
 - The main window remains hidden until the sidecar health check succeeds. A second instance focuses the existing window.
 - With Python 3.12+, Rust MSVC, and the Visual C++ toolchain available, `scripts/build-desktop.ps1 -PreflightOnly` validates the interpreter, packaging dependencies, and Tauri CLI; the full script produces `packaging/dist/StockLLM_<version>_x64-setup.exe`.
 - PyInstaller collects runtime submodules only and excludes dependency test, demo, and benchmark trees; the packaged binary is still validated against real AKShare, BaoStock, Parquet, and content calls.
+- `SidecarState` tracks the child process: a `generation` counter increments on manual stop/restart to prevent a stale `Terminated` event from restarting the replacement, and a `restarts` counter resets on deliberate restarts but increments on crash restarts, giving up after 3 attempts to avoid a restart loop.
+- After a manual or automatic restart, the loop waits for the previous process to fully release the loopback port (`wait_for_port_release`, 150 ms × 40 attempts) before spawning the replacement, which prevents the new sidecar from binding a still-held port and exiting immediately with status 1.
