@@ -12,8 +12,19 @@ _redirected_streams = []
 
 
 def _redirect_standard_streams() -> None:
-    for name in ("stdout", "stderr"):
+    """Route stdout/stderr into a crash log instead of the null device.
+
+    The packaged sidecar has no console, so an uncaught traceback would
+    otherwise vanish and leave only an opaque exit code behind.
+    """
+    data_root = Path(os.getenv("LOCALAPPDATA", Path.home())) / "StockLLM"
+    try:
+        crash_log = data_root / "logs" / "sidecar-stderr.log"
+        crash_log.parent.mkdir(parents=True, exist_ok=True)
+        stream = crash_log.open("a", encoding="utf-8", buffering=1)
+    except OSError:
         stream = open(os.devnull, "w", encoding="utf-8")
+    for name in ("stdout", "stderr"):
         setattr(sys, name, stream)
         _redirected_streams.append(stream)
 

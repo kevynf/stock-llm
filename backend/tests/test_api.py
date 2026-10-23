@@ -160,24 +160,31 @@ def test_application_factory_uses_one_explicit_dependency_graph(tmp_path) -> Non
     dependencies.runner.shutdown()
 
 
-def test_project_versions_stay_in_sync() -> None:
+def test_no_other_manifest_declares_a_version() -> None:
+    """pyproject.toml is the only place a project version may appear.
+
+    Anything else that needs the version reads it at build or runtime, so a
+    second declaration would be a copy that can drift out of date.
+    """
     project_root = Path(__file__).resolve().parents[2]
     python_version = tomllib.loads(
         (project_root / "pyproject.toml").read_text(encoding="utf-8")
     )["project"]["version"]
-    frontend_version = json.loads(
+    assert python_version == __version__
+
+    frontend = json.loads(
         (project_root / "frontend" / "package.json").read_text(encoding="utf-8")
-    )["version"]
-    tauri_version = json.loads(
+    )
+    tauri = json.loads(
         (project_root / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
-    )["version"]
+    )
     cargo = tomllib.loads(
         (project_root / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
     )
 
-    assert {python_version, frontend_version, tauri_version, cargo["package"]["version"]} == {
-        __version__
-    }
+    assert "version" not in frontend, "frontend/package.json must not declare a version"
+    assert "version" not in tauri, "tauri.conf.json must not declare a version"
+    assert "version" not in cargo["package"], "Cargo.toml must not declare a version"
 
 
 def test_provider_package_keeps_contract_demo_and_live_implementations_separate() -> None:
@@ -1184,7 +1191,8 @@ def test_desktop_token_is_required_except_for_health(monkeypatch) -> None:
     assert health.status_code == 200
     assert health.json() == {
         "status": "ok",
-        "version": "0.2.0",
+        # Compare against the single source rather than a literal copy.
+        "version": __version__,
         "protocol_version": 1,
         "capabilities": [
             "desktop-session-token",

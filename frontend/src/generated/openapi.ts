@@ -332,6 +332,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System Cache */
+        get: operations["system_cache_api_v1_system_cache_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/cache/prune": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** System Cache Prune */
+        post: operations["system_cache_prune_api_v1_system_cache_prune_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/diagnostics": {
         parameters: {
             query?: never;
@@ -411,6 +445,23 @@ export interface paths {
         put?: never;
         /** Client Log */
         post: operations["client_log_api_v1_system_logs_client_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System Releases */
+        get: operations["system_releases_api_v1_system_releases_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -562,6 +613,46 @@ export interface components {
              * @constant
              */
             status: "deleted";
+        };
+        /** CachePruneResult */
+        CachePruneResult: {
+            /** Bars */
+            bars: number;
+            /** Bytes After */
+            bytes_after?: number | null;
+            /** Bytes Freed */
+            bytes_freed: number;
+            /** Contents */
+            contents: number;
+            /** Documents */
+            documents: number;
+        };
+        /** CacheStatistics */
+        CacheStatistics: {
+            /** Budget Bytes */
+            budget_bytes: number;
+            /** Bytes */
+            bytes: number;
+            /** Calendar Days */
+            calendar_days: number;
+            /** Content Items */
+            content_items: number;
+            /** Daily Bars */
+            daily_bars: number;
+            /** Documents */
+            documents: number;
+            /** Financial Periods */
+            financial_periods: number;
+            /** Industries */
+            industries: number;
+            /** Instruments */
+            instruments: number;
+            /** Negative Entries */
+            negative_entries: number;
+            /** Over Budget */
+            over_budget: boolean;
+            /** Path */
+            path: string;
         };
         /** Candidate */
         Candidate: {
@@ -812,7 +903,10 @@ export interface components {
             event: string;
             /** Level */
             level: string;
-            /** Message */
+            /**
+             * Message
+             * @default
+             */
             message: string;
             /** Request Id */
             request_id?: string | null;
@@ -944,6 +1038,52 @@ export interface components {
          * @enum {string}
          */
         Recommendation: "follow" | "wait" | "avoid";
+        /**
+         * ReleaseCheck
+         * @description Result of looking for releases newer than the running build.
+         *
+         *     ``status`` distinguishes "we could not check" from "there is nothing newer"
+         *     so the UI does not claim the app is up to date when it simply went offline.
+         */
+        ReleaseCheck: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Current Version */
+            current_version: string;
+            /** Latest Version */
+            latest_version?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Releases */
+            releases?: components["schemas"]["ReleaseInfo"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
+            /**
+             * Update Available
+             * @default false
+             */
+            update_available: boolean;
+        };
+        /**
+         * ReleaseInfo
+         * @description One published release, as reported by the upstream release feed.
+         */
+        ReleaseInfo: {
+            /** Name */
+            name: string;
+            /** Published At */
+            published_at?: string | null;
+            /** Url */
+            url: string;
+            /** Version */
+            version: string;
+        };
         /** ResearchCheck */
         ResearchCheck: {
             /** Evidence Ids */
@@ -1967,6 +2107,46 @@ export interface operations {
             };
         };
     };
+    system_cache_api_v1_system_cache_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheStatistics"];
+                };
+            };
+        };
+    };
+    system_cache_prune_api_v1_system_cache_prune_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CachePruneResult"];
+                };
+            };
+        };
+    };
     diagnostics_api_v1_system_diagnostics_get: {
         parameters: {
             query?: never;
@@ -2104,6 +2284,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_releases_api_v1_system_releases_get: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseCheck"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -3,6 +3,7 @@ use std::fs::{create_dir_all, OpenOptions};
 use std::io::Write;
 use std::net::TcpListener;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, RunEvent, State};
@@ -21,10 +22,15 @@ struct RuntimeState {
     config: RuntimeConfig,
     port: u16,
 }
-struct SidecarState(Mutex<Option<CommandChild>>);
+struct SidecarState {
+    child: Mutex<Option<CommandChild>>,
+    generation: AtomicU32,
+    restarts: AtomicU32,
+}
 struct JobState(Mutex<Option<isize>>);
 
 const API_PROTOCOL_VERSION: u32 = 1;
+const MAX_SIDECAR_RESTARTS: u32 = 3;
 const REQUIRED_CAPABILITIES: [&str; 3] = [
     "desktop-session-token",
     "selection-events",
@@ -76,6 +82,15 @@ fn random_port() -> Result<u16, String> {
         .map_err(|error| error.to_string())
 }
 
+async fn wait_for_port_release(port: u16, attempts: u32) {
+    for _ in 0..attempts {
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
 #[tauri::command]
 fn runtime_config(state: State<'_, RuntimeState>) -> RuntimeConfig {
     state.config.clone()
@@ -92,7 +107,10 @@ fn open_data_directory(app: AppHandle) -> Result<(), String> {
 
 fn stop_sidecar(app: &AppHandle) {
     if let Some(state) = app.try_state::<SidecarState>() {
-        if let Ok(mut child) = state.0.lock() {
+        // Retiring the generation first prevents the old child's Terminated
+        // event from triggering an automatic restart of the replacement.
+        state.generation.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut child) = state.child.lock() {
             if let Some(process) = child.take() {
                 let _ = process.kill();
             }
@@ -187,19 +205,56 @@ fn start_sidecar(app: &AppHandle, port: u16, token: &str) -> Result<(), String> 
     if let Err(error) = assign_sidecar_job(app, pid) {
         launcher_log(&format!("Sidecar job protection unavailable: {error}"));
     }
-    let state = app.state::<SidecarState>();
-    let mut current = state.0.lock().map_err(|_| "Sidecar state lock failed")?;
-    *current = Some(child);
-    drop(current);
+    let generation = app.state::<SidecarState>().generation.load(Ordering::SeqCst);
+    {
+        let state = app.state::<SidecarState>();
+        let mut current = state.child.lock().map_err(|_| "Sidecar state lock failed")?;
+        *current = Some(child);
+    }
+    let app_handle = app.clone();
+    let token = token.to_string();
     tauri::async_runtime::spawn(async move {
         while let Some(event) = receiver.recv().await {
             match event {
                 CommandEvent::Error(error) => launcher_log(&format!("Sidecar error: {error}")),
                 CommandEvent::Terminated(status) => {
-                    launcher_log(&format!("Sidecar terminated: {status:?}"))
+                    launcher_log(&format!("Sidecar terminated: {status:?}"));
+                    break;
                 }
                 _ => {}
             }
+        }
+        // The child exited. Restart it unless a newer generation (an explicit
+        // stop or restart) superseded this process, so a crashed sidecar no
+        // longer leaves the window permanently disconnected.
+        loop {
+            let state = app_handle.state::<SidecarState>();
+            if state.generation.load(Ordering::SeqCst) != generation {
+                break;
+            }
+            let restarts = state.restarts.fetch_add(1, Ordering::SeqCst);
+            drop(state);
+            if restarts >= MAX_SIDECAR_RESTARTS {
+                launcher_log("Sidecar restart budget exhausted; giving up");
+                break;
+            }
+            launcher_log(&format!("Restarting sidecar (restart {})", restarts + 1));
+            // The old child may still hold the loopback port while it unwinds;
+            // binding too early makes the fresh process die on startup, which
+            // previously produced a permanent restart crash loop.
+            wait_for_port_release(port, 40).await;
+            let state = app_handle.state::<SidecarState>();
+            let superseded = state.generation.load(Ordering::SeqCst) != generation;
+            drop(state);
+            if superseded {
+                break;
+            }
+            if start_sidecar(&app_handle, port, &token).is_err() {
+                launcher_log("Sidecar restart spawn failed");
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                continue;
+            }
+            break;
         }
     });
     Ok(())
@@ -230,8 +285,17 @@ fn validate_health(health: &HealthStatus) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn restart_backend(app: AppHandle, runtime: State<'_, RuntimeState>) -> Result<(), String> {
+async fn restart_backend(app: AppHandle, runtime: State<'_, RuntimeState>) -> Result<(), String> {
+    {
+        let state = app.state::<SidecarState>();
+        // A deliberate restart re-arms the automatic crash-restart budget.
+        state.restarts.store(0, Ordering::SeqCst);
+    }
     stop_sidecar(&app);
+    // Killing the child is asynchronous. Spawning immediately lets the retired
+    // process keep the loopback port for a moment, and the fresh sidecar then
+    // dies on bind and exits with status 1.
+    wait_for_port_release(runtime.port, 40).await;
     start_sidecar(&app, runtime.port, &runtime.config.token)
 }
 
@@ -296,6 +360,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -307,7 +372,11 @@ pub fn run() {
             config: runtime,
             port,
         })
-        .manage(SidecarState(Mutex::new(None)))
+        .manage(SidecarState {
+            child: Mutex::new(None),
+            generation: AtomicU32::new(0),
+            restarts: AtomicU32::new(0),
+        })
         .manage(JobState(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             runtime_config,
