@@ -6,11 +6,14 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
 from ..models.system import (
+    CachePruneResult,
+    CacheStatistics,
     ClientLogInput,
     DiagnosticsExportInput,
     LogEntry,
     LogLevelInput,
     LogLevelView,
+    ReleaseCheck,
     StorageClearRequest,
     StorageStatistics,
     SystemDiagnostics,
@@ -28,6 +31,18 @@ def create_system_router(service: SystemService) -> APIRouter:
     @router.post("/storage/clear", response_model=StorageStatistics)
     def system_storage_clear(request: StorageClearRequest) -> dict:
         return service.clear_storage(request.scopes)
+
+    @router.get("/cache", response_model=CacheStatistics)
+    def system_cache() -> dict:
+        return service.cache()
+
+    @router.post("/cache/prune", response_model=CachePruneResult)
+    def system_cache_prune() -> dict:
+        return service.prune_cache()
+
+    @router.get("/releases", response_model=ReleaseCheck)
+    def system_releases(refresh: bool = Query(False)) -> dict:
+        return service.check_releases(force=refresh)
 
     @router.get("/diagnostics", response_model=SystemDiagnostics)
     def diagnostics() -> dict:

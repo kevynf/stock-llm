@@ -12,6 +12,7 @@ import httpx
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
+from .cache import CacheNamespace, cache_store, ttl_for
 from .storage import atomic_cache_write, data_dir, read_json_cache
 
 
@@ -20,6 +21,7 @@ ALLOWED_HOSTS = {
     "www.cninfo.com.cn",
     "static.cninfo.com.cn",
 }
+EXTERNAL_DOCUMENT_TTL_SECONDS = ttl_for(CacheNamespace.EXTERNAL_DOCUMENT)
 MAX_HTML_BYTES = 4 * 1024 * 1024
 MAX_PDF_BYTES = 20 * 1024 * 1024
 MAX_TEXT_CHARS = 16_000
@@ -132,6 +134,15 @@ def _cache_path(url: str) -> Path:
 
 def read_external_url(url: str) -> dict:
     url = _validate_url(url)
+    store = cache_store()
+    url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    document = store.load_document(url_hash, EXTERNAL_DOCUMENT_TTL_SECONDS)
+    if document is not None:
+        return {
+            **document,
+            "source_url": document["url"],
+            "from_cache": True,
+        }
     cache = _cache_path(url)
     cached = read_json_cache(cache)
     if cached is not None:
@@ -140,6 +151,7 @@ def read_external_url(url: str) -> dict:
         except OSError:
             modified = None
         if modified is not None and datetime.now(timezone.utc) - modified <= timedelta(hours=24):
+            store.save_document(url_hash, cached)
             return {**cached, "from_cache": True}
 
     try:
@@ -171,7 +183,8 @@ def read_external_url(url: str) -> dict:
             "fetched_at": datetime.now(timezone.utc).isoformat(),
             "from_cache": False,
         }
-        with atomic_cache_write(cache) as temporary:
+        store.save_document(url_hash, payload)
+        with atomic_cache_write(cache, process_lock=False) as temporary:
             temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         return payload
     except Exception as exc:

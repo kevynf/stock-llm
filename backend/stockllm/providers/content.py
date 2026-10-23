@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..cache import CacheNamespace, cache_store, ttl_for
 from ..storage import atomic_cache_write, read_json_cache
 
 
@@ -46,11 +47,41 @@ def _cached_content(payload: dict | None) -> tuple[list[dict], datetime, list[st
     return items, fetched, errors
 
 
+def _from_store(code: str, as_of: date) -> tuple[list[dict], datetime, list[str]] | None:
+    """Reuse items cached by any earlier research run, across study dates."""
+    store = cache_store()
+    items, fetched_at = store.load_content(code, as_of)
+    if not items or fetched_at is None:
+        return None
+    ttl = ttl_for(
+        CacheNamespace.CONTENT,
+        historical=as_of < date.today(),
+    )
+    if ttl is not None:
+        age = datetime.now(timezone.utc) - fetched_at
+        if age > timedelta(seconds=ttl):
+            return None
+    normalized = [
+        {
+            **item,
+            "content_level": item.get("content_level") or ("summary" if item.get("kind") == "新闻" else "title"),
+            "freshness": "cached",
+        }
+        for item in items
+    ]
+    return normalized, fetched_at, []
+
+
 def fetch_content(
     provider: ContentProviderContext,
     code: str,
     as_of: date,
 ) -> tuple[list[dict], datetime, bool, list[str]]:
+    store = cache_store()
+    shared = _from_store(code, as_of)
+    if shared is not None:
+        return shared[0], shared[1], True, shared[2]
+
     cache = provider.cache_dir / f"content-{code}-{as_of.isoformat()}.json"
     cached = _cached_content(read_json_cache(cache))
     if cached is not None:
@@ -58,6 +89,7 @@ def fetch_content(
         immutable_history = as_of < date.today() and not cached_errors
         max_age = timedelta(days=36500) if immutable_history else provider._latest_cache_age()
         if provider._fresh(cache, max_age):
+            store.save_content(code, cached[0])
             return cached[0], fetched_at, True, cached_errors
 
     fetched_at = datetime.now(timezone.utc)
@@ -128,8 +160,9 @@ def fetch_content(
         unique[item["url"]] = item
     items = sorted(unique.values(), key=lambda item: item["published_at"], reverse=True)[:40]
     if items:
+        store.save_content(code, items)
         payload = {"fetched_at": fetched_at.isoformat(), "items": items, "errors": errors}
-        with atomic_cache_write(cache) as temporary:
+        with atomic_cache_write(cache, process_lock=False) as temporary:
             temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         return items, fetched_at, False, errors
 

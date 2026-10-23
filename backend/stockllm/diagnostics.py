@@ -153,7 +153,11 @@ def clear_storage(scopes: list[StorageScope]) -> dict:
 def read_logs(limit: int = 200, level: str | None = None) -> list[dict]:
     configure_logging()
     paths = storage_paths()["logs"]
-    candidates = sorted(_files(paths), key=lambda item: item.stat().st_mtime, reverse=True)
+    candidates = sorted(
+        (path for path in _files(paths) if path.name == "stockllm.jsonl" or path.name.startswith("stockllm.jsonl.")),
+        key=lambda item: item.stat().st_mtime,
+        reverse=True,
+    )
     entries: list[dict] = []
     for path in candidates:
         try:
@@ -164,6 +168,11 @@ def read_logs(limit: int = 200, level: str | None = None) -> list[dict]:
             try:
                 entry = json.loads(line)
             except json.JSONDecodeError:
+                continue
+            if not isinstance(entry, dict) or "message" not in entry:
+                # Sidecar launcher events share the directory but use a
+                # different schema; they are surfaced through diagnostics
+                # instead of the application log list.
                 continue
             if level and entry.get("level") != level:
                 continue

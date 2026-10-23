@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .ai import ModelGateway
+from .cache import cache_store
 from .chat_service import ChatService
 from .db import Database
 from .diagnostics import log_event
@@ -81,6 +82,11 @@ def create_app(services: ApplicationServices | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        try:
+            cache_store().prune()
+        except Exception:
+            # Cache housekeeping must never block application start.
+            pass
         for run_id, request in dependencies.research.prepare_incomplete_runs():
             if not dependencies.runner.submit(run_id, request):
                 dependencies.research.fail_run(run_id, "研究任务队列已满，恢复任务失败")
@@ -180,7 +186,22 @@ def create_app(services: ApplicationServices | None = None) -> FastAPI:
 
     frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if frontend_dist.exists():
-        app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
+
+        class CachedStaticFiles(StaticFiles):
+            """Serve hashed assets immutably and entry documents uncached."""
+
+            async def get_response(self, path: str, scope):  # type: ignore[override]
+                response = await super().get_response(path, scope)
+                if response.status_code == 200:
+                    if "/assets/" in f"/{path}" or path.endswith(
+                        (".js", ".css", ".woff2", ".woff", ".svg", ".png", ".ico")
+                    ):
+                        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                    else:
+                        response.headers["Cache-Control"] = "no-cache"
+                return response
+
+        app.mount("/", CachedStaticFiles(directory=frontend_dist, html=True), name="frontend")
     return app
 
 

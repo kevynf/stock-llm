@@ -14,9 +14,21 @@ from zoneinfo import ZoneInfo
 
 from ..models.common import SourceMeta
 from ..storage import atomic_cache_write, data_dir
-from .base import ProviderUnavailable, ResearchProvider
+from ..cache import CacheNamespace, cache_store, ttl_for
+from ..cache.singleflight import single_flight
+from ..cache.ttl import (
+    OPEN_SESSION_TTL_SECONDS,
+    POST_CLOSE_TTL_SECONDS,
+    TradingPhase,
+    resolve_phase,
+)
+from .base import ProgressCallback, ProviderUnavailable, ResearchProvider
 from .content import fetch_content
 from .status import probe_source_statuses
+
+
+FINANCIAL_TTL_SECONDS = 24 * 60 * 60
+INDUSTRY_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 class AKShareProvider(ResearchProvider):
@@ -114,92 +126,240 @@ class AKShareProvider(ResearchProvider):
     def _spot_frame(self, force_refresh: bool = False) -> tuple[object, bool, datetime]:
         cache = self.cache_dir / "akshare-sina-spot.parquet"
         required = {"代码", "名称", "最新价", "涨跌幅", "昨收", "今开", "成交量", "成交额", "时间戳"}
-        if not force_refresh and self._fresh(cache, self._latest_cache_age()):
+        max_age = self._spot_cache_age()
+        store = cache_store()
+        if not force_refresh and self._fresh(cache, max_age):
             cached = self._read_parquet_cache(cache, required)
             if cached is not None:
                 return cached, True, self._cache_time(cache)
         try:
-            frame = self._akshare_frame(self.ak.stock_zh_a_spot)
-            if frame.empty or not required.issubset(frame.columns):
-                raise ProviderUnavailable("AKShare 实时列表字段发生变化")
-            fetched_at = datetime.now(timezone.utc)
-            with atomic_cache_write(cache) as temporary:
-                frame.to_parquet(temporary, index=False)
-            return frame, False, fetched_at
+            with single_flight().guard("spot:akshare"):
+                # Re-check inside the guard so a queued caller reuses the fresh file.
+                if not force_refresh and self._fresh(cache, max_age):
+                    cached = self._read_parquet_cache(cache, required)
+                    if cached is not None:
+                        return cached, True, self._cache_time(cache)
+                frame = self._akshare_frame(self.ak.stock_zh_a_spot)
+                if frame.empty or not required.issubset(frame.columns):
+                    raise ProviderUnavailable("AKShare 实时列表字段发生变化")
+                fetched_at = datetime.now(timezone.utc)
+                with atomic_cache_write(cache, process_lock=False) as temporary:
+                    frame.to_parquet(temporary, index=False)
+                store.clear_negative("spot:akshare")
+                store.touch(CacheNamespace.SPOT_SNAPSHOT)
+                return frame, False, fetched_at
         except Exception as exc:
-            if self._fresh(cache, timedelta(hours=24)):
-                cached = self._read_parquet_cache(cache, required)
-                if cached is not None:
-                    return cached, True, self._cache_time(cache)
+            cached = self._read_parquet_cache(cache, required) if self._fresh(cache, timedelta(hours=24)) else None
+            if cached is not None:
+                return cached, True, self._cache_time(cache)
             raise ProviderUnavailable(f"AKShare 实时列表不可用：{exc}") from exc
 
     def _history(self, bs: object, code: str, as_of: date) -> tuple[list[dict], datetime, bool]:
-        cache = self.cache_dir / f"history-{code}-{as_of.isoformat()}.parquet"
-        max_age = self._latest_cache_age() if as_of == date.today() else timedelta(days=36500)
-        required = {"date", "close"}
-        if self._fresh(cache, max_age):
-            cached = self._read_parquet_cache(cache, required)
-            if cached is not None:
-                return cached.to_dict("records"), self._cache_time(cache), True
+        """Load daily bars from the cache and fetch only the uncovered tail."""
+        store = cache_store()
         start = as_of - timedelta(days=550)
-        fields = (
-            "date,code,open,high,low,close,preclose,volume,amount,turn,"
-            "tradestatus,pctChg,peTTM,pbMRQ,psTTM,pcfNcfTTM,isST"
-        )
-        result = bs.query_history_k_data_plus(
-            self._bao_code(code), fields, start_date=start.isoformat(),
-            end_date=as_of.isoformat(), frequency="d", adjustflag="2",
-        )
-        rows = self._query_rows(result)
-        rows = [row for row in rows if self._number(row.get("close")) is not None]
-        if len(rows) < 60:
+        historical = as_of < date.today()
+        ttl = ttl_for(CacheNamespace.DAILY_BAR, phase=self._phase(), historical=historical)
+        covered = store.bars_covered(code)
+        cached_rows: list[dict] = []
+        needs_fetch = True
+        fetch_from = start
+        if covered is not None:
+            covered_from, covered_to = covered
+            cached_rows = store.load_bars(code, start, as_of)
+            if covered_from <= start and covered_to >= as_of:
+                needs_fetch = False
+            elif historical and covered_to >= as_of and covered_from <= start:
+                # The stored window already answers this historical study.
+                needs_fetch = False
+            elif covered_from > start:
+                # The cache starts too late to serve the full lookback, so
+                # backfill from the requested start rather than pretending.
+                fetch_from = start
+            else:
+                fetch_from = covered_to + timedelta(days=1)
+        if needs_fetch:
+            if fetch_from <= as_of:
+                fields = (
+                    "date,code,open,high,low,close,preclose,volume,amount,turn,"
+                    "tradestatus,pctChg,peTTM,pbMRQ,psTTM,pcfNcfTTM,isST"
+                )
+                result = bs.query_history_k_data_plus(
+                    self._bao_code(code), fields, start_date=fetch_from.isoformat(),
+                    end_date=as_of.isoformat(), frequency="d", adjustflag="2",
+                )
+                rows = [
+                    row for row in self._query_rows(result)
+                    if self._number(row.get("close")) is not None
+                ]
+                if rows:
+                    store.save_bars(code, rows, fetch_from, as_of)
+                cached_rows = store.load_bars(code, start, as_of)
+        if len(cached_rows) < 60:
             raise ProviderUnavailable("有效历史行情不足 60 个交易日")
-        fetched_at = datetime.now(timezone.utc)
-        with atomic_cache_write(cache) as temporary:
-            self.pd.DataFrame(rows).to_parquet(temporary, index=False)
-        return rows, fetched_at, False
+        fetched_at = store.bars_fetched_at(code) or datetime.now(timezone.utc)
+        rows = [self._bar_to_baostock_row(row) for row in cached_rows]
+        return rows, fetched_at, not needs_fetch
+
+    def _should_extend(self, covered_to: date, as_of: date) -> bool:
+        """Extend a cached range whenever the study date moved past what is stored.
+
+        Already-cached days are never refetched; only the uncovered tail is
+        requested, so this stays correct for historical studies too.
+        """
+        return as_of > covered_to
+
+    @staticmethod
+    def _bar_to_baostock_row(row: dict) -> dict:
+        """Re-shape cached columns back into the BaoStock field names callers use."""
+        return {
+            "date": row["date"],
+            "open": row["open"],
+            "high": row["high"],
+            "low": row["low"],
+            "close": row["close"],
+            "volume": row["volume"],
+            "amount": row["amount"],
+            "turn": row["turn"],
+            "tradestatus": row["trade_status"],
+            "pctChg": row["pct_chg"],
+            "peTTM": row["pe_ttm"],
+            "pbMRQ": row["pb_mrq"],
+            "psTTM": row["ps_ttm"],
+            "pcfNcfTTM": row["pcf_ncf_ttm"],
+            "isST": row["is_st"],
+        }
+
+    def _phase(self) -> TradingPhase:
+        now = datetime.now(ZoneInfo("Asia/Shanghai"))
+        weekday_closed = now.weekday() >= 5
+        try:
+            trading_day = cache_store().trading_day(now.date())
+        except Exception:
+            trading_day = None
+        return resolve_phase(
+            weekday_closed=weekday_closed,
+            trading_day=True if trading_day is None else trading_day,
+            minutes_of_day=now.hour * 60 + now.minute,
+        )
+
+    def _spot_cache_age(self) -> timedelta:
+        """Cache the market snapshot only as long as prices can actually move."""
+        phase = self._phase()
+        if phase is TradingPhase.OPEN:
+            return timedelta(seconds=OPEN_SESSION_TTL_SECONDS)
+        if phase is TradingPhase.CLOSED:
+            # Weekends and holidays: keep the closing snapshot for the day.
+            return timedelta(seconds=POST_CLOSE_TTL_SECONDS)
+        if phase is TradingPhase.PRE_OPEN:
+            # Before the auction there is nothing new to fetch.
+            return timedelta(seconds=POST_CLOSE_TTL_SECONDS)
+        return timedelta(seconds=POST_CLOSE_TTL_SECONDS)
 
     def _financial(self, bs: object, code: str, as_of: date) -> dict:
+        store = cache_store()
+        checked = store.financial_checked_at(code)
+        fresh = (
+            checked is not None
+            and datetime.now(timezone.utc) - checked <= timedelta(seconds=FINANCIAL_TTL_SECONDS)
+        )
+        periods = store.load_financials(code, as_of)
+        if not periods or not fresh:
+            fetched_periods = self._fetch_financial_periods(bs, code, as_of)
+            if fetched_periods:
+                store.save_financials(code, fetched_periods, as_of)
+                periods = store.load_financials(code, as_of)
+        values = self._select_financial_values(periods)
+        if values is None:
+            raise ProviderUnavailable("截至研究日没有找到字段完整且已公开的财务报告")
+        return values
+
+    @staticmethod
+    def _select_financial_values(periods: list[dict]) -> dict | None:
+        """Pick the newest complete published period and derive study metrics.
+
+        Revenue growth needs the same quarter one year earlier, which only
+        exists once the provider walked back far enough. When the prior-year
+        row is missing the next candidate period is tried instead of emitting a
+        metric the engine will reject.
+        """
+        by_period = {(item["year"], item["quarter"]): item for item in periods}
+        for period in periods:
+            revenue = period.get("mb_revenue")
+            prior = by_period.get((period["year"] - 1, period["quarter"]))
+            prior_revenue = prior.get("mb_revenue") if prior else None
+            cashflow = period.get("cfo_to_np")
+            if not revenue or not prior_revenue or cashflow is None:
+                continue
+            return {
+                "roe": (period.get("roe_avg") or 0) * 100,
+                "profit_growth": (period.get("yoy_ni") or 0) * 100,
+                "revenue_growth": (revenue / prior_revenue - 1) * 100,
+                "debt_ratio": (period.get("liability_to_asset") or 0) * 100,
+                "cashflow_quality": cashflow,
+                "financial_as_of": period.get("stat_date"),
+                "financial_published_at": period.get("pub_date"),
+            }
+        return None
+
+    def _fetch_financial_periods(self, bs: object, code: str, as_of: date) -> list[dict]:
+        """Walk back up to ten quarters and keep only fully populated reports."""
         bao_code = self._bao_code(code)
         start_quarter = (as_of.month - 1) // 3 + 1
+        collected: list[dict] = []
         for offset in range(10):
             absolute = as_of.year * 4 + start_quarter - 1 - offset
             year, quarter_index = divmod(absolute, 4)
             quarter = quarter_index + 1
-            profit_rows = self._query_rows(bs.query_profit_data(code=bao_code, year=year, quarter=quarter))
+            profit_rows = self._query_rows(
+                bs.query_profit_data(code=bao_code, year=year, quarter=quarter)
+            )
             profit = next(
-                (row for row in reversed(profit_rows) if row.get("pubDate") and date.fromisoformat(row["pubDate"]) <= as_of and row.get("MBRevenue")),
+                (
+                    row for row in reversed(profit_rows)
+                    if row.get("pubDate")
+                    and date.fromisoformat(row["pubDate"]) <= as_of
+                    and row.get("MBRevenue")
+                ),
                 None,
             )
             if not profit:
                 continue
-            growth_rows = self._query_rows(bs.query_growth_data(code=bao_code, year=year, quarter=quarter))
-            balance_rows = self._query_rows(bs.query_balance_data(code=bao_code, year=year, quarter=quarter))
-            cash_rows = self._query_rows(bs.query_cash_flow_data(code=bao_code, year=year, quarter=quarter))
-            previous_rows = self._query_rows(bs.query_profit_data(code=bao_code, year=year - 1, quarter=quarter))
+            growth_rows = self._query_rows(
+                bs.query_growth_data(code=bao_code, year=year, quarter=quarter)
+            )
+            balance_rows = self._query_rows(
+                bs.query_balance_data(code=bao_code, year=year, quarter=quarter)
+            )
+            cash_rows = self._query_rows(
+                bs.query_cash_flow_data(code=bao_code, year=year, quarter=quarter)
+            )
             growth = growth_rows[-1] if growth_rows else {}
             balance = balance_rows[-1] if balance_rows else {}
             cash = cash_rows[-1] if cash_rows else {}
-            previous_revenue = self._number(previous_rows[-1].get("MBRevenue")) if previous_rows else None
-            revenue = self._number(profit.get("MBRevenue"))
-            revenue_growth = ((revenue / previous_revenue - 1) * 100) if revenue and previous_revenue else None
-            values = {
-                "roe": (self._number(profit.get("roeAvg")) or 0) * 100,
-                "profit_growth": (self._number(growth.get("YOYNI")) or 0) * 100,
-                "revenue_growth": revenue_growth,
-                "debt_ratio": (self._number(balance.get("liabilityToAsset")) or 0) * 100,
-                "cashflow_quality": self._number(cash.get("CFOToNP")),
-                "financial_as_of": profit.get("statDate"),
-                "financial_published_at": profit.get("pubDate"),
-            }
-            if all(values[key] is not None for key in ("revenue_growth", "cashflow_quality")):
-                return values
-        raise ProviderUnavailable("截至研究日没有找到字段完整且已公开的财务报告")
+            collected.append({
+                "stat_date": profit.get("statDate"),
+                "pub_date": profit.get("pubDate"),
+                "year": year,
+                "quarter": quarter,
+                "roe_avg": self._number(profit.get("roeAvg")),
+                "yoy_ni": self._number(growth.get("YOYNI")),
+                "mb_revenue": self._number(profit.get("MBRevenue")),
+                "liability_to_asset": self._number(balance.get("liabilityToAsset")),
+                "cfo_to_np": self._number(cash.get("CFOToNP")),
+            })
+        return [item for item in collected if item.get("stat_date")]
 
     def _industry(self, bs: object, code: str) -> str:
+        store = cache_store()
+        cached = store.load_industry(code, INDUSTRY_TTL_SECONDS)
+        if cached:
+            return cached
         try:
             rows = self._query_rows(bs.query_stock_industry(code=self._bao_code(code)))
-            return str(rows[-1].get("industry") or "行业未分类") if rows else "行业未分类"
+            industry = str(rows[-1].get("industry") or "行业未分类") if rows else "行业未分类"
+            store.save_industry(code, industry)
+            return industry
         except Exception:
             return "行业未分类"
 
@@ -345,9 +505,13 @@ class AKShareProvider(ResearchProvider):
         }
         return selected_date, selected_fetched_at
 
-    def snapshot(self, as_of: date) -> tuple[list[dict], SourceMeta]:
+    def snapshot(
+        self,
+        as_of: date,
+        progress: ProgressCallback | None = None,
+    ) -> tuple[list[dict], SourceMeta]:
         if as_of < date.today():
-            return self._historical_snapshot(as_of)
+            return self._historical_snapshot(as_of, progress)
         frame, from_cache, spot_fetched_at = self._spot_frame()
         normalized: list[dict] = []
         for record in frame.to_dict("records"):
@@ -375,7 +539,7 @@ class AKShareProvider(ResearchProvider):
         price_dates: list[date] = []
         price_fetched_times: list[datetime] = []
         with self._baostock() as bs:
-            for item in selected:
+            for index, item in enumerate(selected):
                 try:
                     row = self._build_row(bs, item["code"], item["name"], as_of)
                     selected_date, selected_fetched_at = self._resolve_price(
@@ -393,6 +557,8 @@ class AKShareProvider(ResearchProvider):
                         "code": item["code"], "name": item["name"], "sector": "数据待核验",
                         "risk_label": "data_unavailable", "data_error": str(exc),
                     })
+                if progress is not None:
+                    progress(index + 1, len(selected), rows[-1])
         if not price_dates:
             raise ProviderUnavailable("真实数据补齐失败，没有可核验的最新价格日期")
         latest_price_date = max(price_dates)
@@ -410,7 +576,11 @@ class AKShareProvider(ResearchProvider):
             status="cached" if from_cache else "live",
         )
 
-    def _historical_snapshot(self, as_of: date) -> tuple[list[dict], SourceMeta]:
+    def _historical_snapshot(
+        self,
+        as_of: date,
+        progress: ProgressCallback | None = None,
+    ) -> tuple[list[dict], SourceMeta]:
         pool_size = min(max(int(os.getenv("STOCKLLM_LIVE_POOL_SIZE", "24")), 8), 50)
         rows: list[dict] = []
         market_dates: list[date] = []
@@ -427,7 +597,7 @@ class AKShareProvider(ResearchProvider):
             )[:pool_size]
             if not selected:
                 raise ProviderUnavailable("研究日期不是有效交易日，未找到当日证券清单")
-            for item in selected:
+            for index, item in enumerate(selected):
                 try:
                     row = self._build_row(bs, item["code"], item["name"] or item["code"], as_of)
                     row["price_as_of"] = row["market_as_of"]
@@ -442,6 +612,8 @@ class AKShareProvider(ResearchProvider):
                         "code": item["code"], "name": item["name"] or item["code"], "sector": "数据待核验",
                         "risk_label": "data_unavailable", "data_error": str(exc),
                     })
+                if progress is not None:
+                    progress(index + 1, len(selected), rows[-1])
         valid_count = sum(row.get("risk_label") != "data_unavailable" for row in rows)
         if valid_count < 3 or not market_dates:
             raise ProviderUnavailable("历史数据补齐失败，可核验证券不足 3 只")

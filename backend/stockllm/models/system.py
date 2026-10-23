@@ -37,6 +37,54 @@ class StorageStatistics(BaseModel):
     temporary_bytes: int = Field(ge=0)
 
 
+class CacheStatistics(BaseModel):
+    path: str
+    bytes: int = Field(ge=0)
+    budget_bytes: int = Field(ge=0)
+    over_budget: bool
+    daily_bars: int = Field(ge=0)
+    instruments: int = Field(ge=0)
+    financial_periods: int = Field(ge=0)
+    industries: int = Field(ge=0)
+    calendar_days: int = Field(ge=0)
+    content_items: int = Field(ge=0)
+    documents: int = Field(ge=0)
+    negative_entries: int = Field(ge=0)
+
+
+class CachePruneResult(BaseModel):
+    bytes_freed: int = Field(ge=0)
+    documents: int = Field(ge=0)
+    contents: int = Field(ge=0)
+    bars: int = Field(ge=0)
+    bytes_after: int | None = Field(default=None, ge=0)
+
+
+class ReleaseInfo(BaseModel):
+    """One published release, as reported by the upstream release feed."""
+
+    version: str
+    name: str
+    published_at: datetime | None = None
+    url: str
+
+
+class ReleaseCheck(BaseModel):
+    """Result of looking for releases newer than the running build.
+
+    ``status`` distinguishes "we could not check" from "there is nothing newer"
+    so the UI does not claim the app is up to date when it simply went offline.
+    """
+
+    status: Literal["ok", "unavailable"]
+    current_version: str
+    latest_version: str | None = None
+    update_available: bool = False
+    checked_at: datetime
+    message: str | None = None
+    releases: list[ReleaseInfo] = Field(default_factory=list)
+
+
 class LogEntry(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -44,7 +92,7 @@ class LogEntry(BaseModel):
     level: str
     component: str
     event: str
-    message: str
+    message: str = ""
     request_id: str | None = None
     duration_ms: float | None = None
     status_code: int | None = None

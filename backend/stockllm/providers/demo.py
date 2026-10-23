@@ -4,7 +4,7 @@ import math
 from datetime import date, datetime, timezone
 
 from ..models.common import SourceMeta
-from .base import ResearchProvider
+from .base import ProgressCallback, ResearchProvider
 
 BASE_STOCKS = [
     ("600519", "贵州茅台", "消费", 1672.4, 1.2, 31.2, 0.24, 15.8, 12.4, 7.2, 0.12, 0.08),
@@ -98,8 +98,16 @@ class DemoProvider(ResearchProvider):
             )
         return rows
 
-    def snapshot(self, as_of: date) -> tuple[list[dict], SourceMeta]:
-        return self._rows(as_of), SourceMeta(
+    def snapshot(
+        self,
+        as_of: date,
+        progress: ProgressCallback | None = None,
+    ) -> tuple[list[dict], SourceMeta]:
+        rows = self._rows(as_of)
+        if progress is not None:
+            for index, row in enumerate(rows):
+                progress(index + 1, len(rows), row)
+        return rows, SourceMeta(
             source="StockLLM 示例快照",
             as_of=as_of,
             fetched_at=datetime.now(timezone.utc),

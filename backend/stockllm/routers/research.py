@@ -88,8 +88,8 @@ def create_research_router(
                         f"event: {event['type']}\n"
                         f"data: {json.dumps(event['payload'], ensure_ascii=False)}\n\n"
                     )
-                run = service.get_run(run_id)
-                if run and run["status"] in {"complete", "failed"} and not events:
+                run_status = service.get_run_status(run_id)
+                if run_status in {"complete", "failed"} and not events:
                     yield "event: end\ndata: {}\n\n"
                     break
                 if not events:

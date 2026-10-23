@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from ..storage import build_run_summary
 from .base import SQLiteRepository
 
 
@@ -18,6 +19,18 @@ class ResearchRunRepository(SQLiteRepository):
             "INSERT INTO selection_runs(id, created_at, payload) VALUES (?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at, payload=excluded.payload",
             (run_id, created_at, json.dumps(payload, ensure_ascii=False)),
+        )
+        connection.execute(
+            "INSERT INTO selection_run_summaries(run_id, created_at, status, summary) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(run_id) DO UPDATE SET created_at=excluded.created_at, "
+            "status=excluded.status, summary=excluded.summary",
+            (
+                run_id,
+                created_at,
+                payload.get("status") if isinstance(payload.get("status"), str) else None,
+                json.dumps(build_run_summary(payload), ensure_ascii=False),
+            ),
         )
 
     @staticmethod
@@ -58,12 +71,31 @@ class ResearchRunRepository(SQLiteRepository):
             row = connection.execute("SELECT payload FROM selection_runs WHERE id=?", (run_id,)).fetchone()
         return json.loads(row["payload"]) if row else None
 
+    def get_run_status(self, run_id: str) -> str | None:
+        """Read just the lifecycle status from the narrow summary table."""
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT status FROM selection_run_summaries WHERE run_id=?",
+                (run_id,),
+            ).fetchone()
+        return row["status"] if row and row["status"] else None
+
     def list_runs(self, limit: int = 50) -> list[dict]:
         with self.connect() as connection:
             rows = connection.execute(
-                "SELECT payload FROM selection_runs ORDER BY created_at DESC LIMIT ?", (limit,)
+                "SELECT summary FROM selection_run_summaries "
+                "ORDER BY created_at DESC LIMIT ?",
+                (limit,),
             ).fetchall()
-        return [json.loads(row["payload"]) for row in rows]
+        runs: list[dict] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["summary"])
+            except ValueError:
+                continue
+            if isinstance(payload, dict):
+                runs.append(payload)
+        return runs
 
     def delete_run(self, run_id: str) -> bool:
         with self.connect() as connection:
@@ -74,6 +106,7 @@ class ResearchRunRepository(SQLiteRepository):
             )
             connection.execute("DELETE FROM chats WHERE run_id=?", (run_id,))
             connection.execute("DELETE FROM run_events WHERE run_id=?", (run_id,))
+            connection.execute("DELETE FROM selection_run_summaries WHERE run_id=?", (run_id,))
             cursor = connection.execute("DELETE FROM selection_runs WHERE id=?", (run_id,))
         return cursor.rowcount > 0
 
@@ -91,6 +124,10 @@ class ResearchRunRepository(SQLiteRepository):
             )
             connection.execute(
                 f"DELETE FROM run_events WHERE run_id IN ({placeholders})",
+                run_ids,
+            )
+            connection.execute(
+                f"DELETE FROM selection_run_summaries WHERE run_id IN ({placeholders})",
                 run_ids,
             )
             cursor = connection.execute(

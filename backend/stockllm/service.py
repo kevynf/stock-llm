@@ -110,6 +110,9 @@ class ResearchService:
     def get_run(self, run_id: str) -> dict | None:
         return self.db.get_run(run_id)
 
+    def get_run_status(self, run_id: str) -> str | None:
+        return self.db.get_run_status(run_id)
+
     def require_run(self, run_id: str) -> dict:
         run = self.get_run(run_id)
         if not run:
@@ -211,7 +214,26 @@ class ResearchService:
         )
         try:
             provider = get_provider(request.data_mode)
-            rows, source = provider.snapshot(request.as_of)
+
+            def report_progress(done: int, total: int, row: dict) -> None:
+                """Stream each resolved instrument so the client can fill the table."""
+                self.db.append_event(
+                    run_id,
+                    "candidate",
+                    {
+                        "done": done,
+                        "total": total,
+                        "code": row.get("code"),
+                        "name": row.get("name"),
+                        "status": (
+                            "unavailable"
+                            if row.get("risk_label") == "data_unavailable"
+                            else "ready"
+                        ),
+                    },
+                )
+
+            rows, source = provider.snapshot(request.as_of, progress=report_progress)
             self.db.append_event(run_id, "stage", {"stage": "filtering", "label": "执行风险排除"})
             candidates, excluded = build_candidates(rows, request.strategy, source.as_of, source.source)
             self.db.append_event(run_id, "stage", {"stage": "comparing", "label": "比较候选"})
