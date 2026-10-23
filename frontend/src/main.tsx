@@ -12,19 +12,33 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import './styles.css'
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      retry: 1,
+      // Keep resolved data long enough that switching pages does not refetch
+      // research records or stock details the user just looked at.
+      gcTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+    },
+  },
 })
 
 document.documentElement.classList.add('dark')
 const root = createRoot(document.getElementById('root')!)
 let errorHandlersInstalled = false
 
-function StartupLoading() {
+function StartupLoading({ step }: { step: string }) {
   return (
     <main className="flex min-h-svh items-center justify-center p-6">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner />
-        正在连接本地服务…
+      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner />
+          <span>{step}</span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          首次启动需要解压本地服务，可能需要十几秒。
+        </p>
       </div>
     </main>
   )
@@ -82,15 +96,29 @@ function renderApp() {
   )
 }
 
-async function waitForBackend() {
+async function waitForBackend(onProgress: (step: string) => void) {
   let lastError: unknown
-  for (let attempt = 0; attempt < 12; attempt += 1) {
+  // The packaged sidecar unpacks itself on first launch (several seconds), so
+  // allow a generous boot window instead of giving up after a few attempts.
+  for (let attempt = 0; attempt < 80; attempt += 1) {
     try {
       validateHealth(await api.health(1_000))
+      onProgress('本地服务已就绪')
       return
     } catch (error) {
       if (error instanceof HealthContractError) throw error
       lastError = error
+      // Surface what the startup sequence is actually doing, so a slow cold
+      // start reads as expected work rather than a frozen screen.
+      onProgress(
+        attempt < 8
+          ? '正在启动本地服务…'
+          : attempt < 24
+            ? '正在解压本地服务（首次启动较慢）…'
+            : attempt < 48
+              ? '正在验证数据源与缓存…'
+              : '本地服务启动时间较长，仍在等待…',
+      )
       await new Promise((resolve) => window.setTimeout(resolve, 250))
     }
   }
@@ -98,10 +126,13 @@ async function waitForBackend() {
 }
 
 async function start(restart = false) {
-  root.render(<StartupLoading />)
+  root.render(<StartupLoading step="正在准备本地服务…" />)
   await initializeRuntime()
-  if (restart) await restartBackend()
-  await waitForBackend()
+  if (restart) {
+    root.render(<StartupLoading step="正在重启本地服务…" />)
+    await restartBackend()
+  }
+  await waitForBackend((step) => root.render(<StartupLoading step={step} />))
   renderApp()
 }
 

@@ -8,8 +8,6 @@ param(
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $TargetTriple = "x86_64-pc-windows-msvc"
-$TauriConfig = Get-Content (Join-Path $ProjectRoot "src-tauri\tauri.conf.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-$AppVersion = $TauriConfig.version
 $Python = if ($PythonPath) { $PythonPath } else { Join-Path $ProjectRoot ".venv\Scripts\python.exe" }
 $UserCargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
 if ((Test-Path -LiteralPath $UserCargoBin) -and -not (Get-Command cargo -ErrorAction SilentlyContinue)) {
@@ -77,7 +75,19 @@ try {
         rustup target add $TargetTriple
         if ($LASTEXITCODE -ne 0) { throw "Rust target setup failed." }
     }
-    & (Join-Path $ProjectRoot "frontend\node_modules\.bin\tauri.CMD") build --target $TargetTriple
+    # The version lives only in pyproject.toml. Ask Python for it and hand it to
+    # Tauri through a temporary override file (PowerShell strips quotes from an
+    # inline JSON argument, so a file is the reliable form).
+    $AppVersion = (& $Python -c "import stockllm; print(stockllm.__version__)").Trim()
+    if (-not $AppVersion) { throw "Could not read the project version from pyproject.toml." }
+    $VersionOverrideFile = Join-Path $ProjectRoot ".tmp\tauri-version-override.json"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $VersionOverrideFile) | Out-Null
+    Set-Content -LiteralPath $VersionOverrideFile -Encoding UTF8 -Value ('{"version":"' + $AppVersion + '"}')
+    try {
+        & (Join-Path $ProjectRoot "frontend\node_modules\.bin\tauri.CMD") build --target $TargetTriple --config $VersionOverrideFile
+    } finally {
+        Remove-Item -LiteralPath $VersionOverrideFile -Force -ErrorAction SilentlyContinue
+    }
     if ($LASTEXITCODE -ne 0) { throw "Tauri desktop build failed." }
 
     $Installer = Get-ChildItem -LiteralPath (Join-Path $ProjectRoot "src-tauri\target") -Recurse -Filter "*setup.exe" |

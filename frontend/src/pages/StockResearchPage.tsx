@@ -18,6 +18,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
 export function StockResearchPage({ initialCode, onOpenChats }: { initialCode: string; onOpenChats: () => void }) {
+  // Start empty: the page should ask for a code rather than silently studying
+  // whichever stock happened to be opened last. `initialCode` only carries a
+  // code the user explicitly chose elsewhere (a candidate row or a watchlist
+  // entry).
   const [input, setInput] = useState(initialCode)
   const [code, setCode] = useState(initialCode)
   useEffect(() => {
@@ -25,7 +29,12 @@ export function StockResearchPage({ initialCode, onOpenChats }: { initialCode: s
     setCode(initialCode)
   }, [initialCode])
   const stock = useQuery({ queryKey: ['stock', code], queryFn: () => api.stock(code), enabled: Boolean(code) })
-  const submit = (event: FormEvent) => { event.preventDefault(); setCode(input.trim()) }
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const next = input.trim()
+    if (!next) return
+    setCode(next)
+  }
   const data = stock.data
   const priceSources = data ? [evidenceSourceDisplayName(data.evidence_sources?.price)] : []
   const marketSources = data ? [evidenceSourceDisplayName(data.evidence_sources?.ma)] : []
@@ -61,10 +70,12 @@ export function StockResearchPage({ initialCode, onOpenChats }: { initialCode: s
               <span className="font-mono text-base font-medium tabular-nums">{data.change_pct >= 0 ? '+' : ''}{data.change_pct.toFixed(2)}%</span>
             </div>
           </div>
-        </> : <CardTitle className="flex flex-1 items-center justify-center gap-2 text-muted-foreground"><Spinner aria-label="正在读取证券信息" />正在读取证券信息…</CardTitle>}
+        </> : code
+          ? <CardTitle className="flex flex-1 items-center justify-center gap-2 text-muted-foreground"><Spinner aria-label="正在读取证券信息" />正在读取证券信息…</CardTitle>
+          : <div className="flex flex-1 flex-col justify-center gap-1"><CardTitle className="text-muted-foreground">输入股票代码开始研究</CardTitle><CardDescription>例如 600519，或从候选股票、自选股中直接打开。</CardDescription></div>}
       </CardHeader>
       <CardContent className="stock-summary-tools">
-        <form onSubmit={submit} className="w-full"><InputGroup><InputGroupInput value={input} onChange={(event) => setInput(event.currentTarget.value)} aria-label="输入股票代码" /><InputGroupAddon align="inline-end"><InputGroupButton type="submit" size="icon-xs" variant="default" disabled={stock.isFetching} aria-label="查看股票">{stock.isFetching ? <Spinner /> : <Search />}</InputGroupButton></InputGroupAddon></InputGroup></form>
+        <form onSubmit={submit} className="w-full"><InputGroup><InputGroupInput value={input} onChange={(event) => setInput(event.currentTarget.value)} placeholder="输入 6 位股票代码，如 600519" aria-label="输入股票代码" /><InputGroupAddon align="inline-end"><InputGroupButton type="submit" size="icon-xs" variant="default" disabled={stock.isFetching || !input.trim()} aria-label="查看股票">{stock.isFetching ? <Spinner /> : <Search />}</InputGroupButton></InputGroupAddon></InputGroup></form>
         {data ? <div className="flex min-w-0 flex-wrap items-center gap-2">
           {priceSources.map((source) => <Badge variant="outline" key={`price-${source}`}>{source}</Badge>)}
           <ResolutionStatus resolution={priceResolution} />
@@ -76,7 +87,7 @@ export function StockResearchPage({ initialCode, onOpenChats }: { initialCode: s
       </CardContent>
     </Card>
 
-    {stock.isError ? <Card><CardContent><EmptyState title="未找到研究数据" description={stock.error.message} /></CardContent></Card> : null}
+    {stock.isError && code ? <Card><CardContent><EmptyState title="未找到研究数据" description={stock.error.message} /></CardContent></Card> : null}
     {data ? <>
       <Card>
         <CardHeader><CardTitle>价格走势</CardTitle><CardDescription>显示研究日期之前近 120 个交易日的日 K 线与成交量。</CardDescription><CardAction><div className="flex flex-wrap items-center justify-end gap-2">{marketSources.map((source) => <Badge variant="outline" key={source}>{source}</Badge>)}<span className="text-sm text-muted-foreground">截至 {formatDataDate(marketAsOf)}</span><span className="whitespace-nowrap font-mono text-sm text-muted-foreground tabular-nums">MA20 {data.ma20.toFixed(2)} · MA60 {data.ma60.toFixed(2)}</span></div></CardAction></CardHeader>

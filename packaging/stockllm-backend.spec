@@ -1,11 +1,13 @@
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
 
 
 project_root = Path(SPECPATH).parent
 app_icon = project_root / "src-tauri" / "icons" / "icon.ico"
-datas = []
+# The package version is read from distribution metadata at runtime, so the
+# metadata has to travel with the bundled executable.
+datas = copy_metadata("stockllm")
 binaries = []
 hiddenimports = collect_submodules("keyring.backends")
 

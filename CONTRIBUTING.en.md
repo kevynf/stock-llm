@@ -39,6 +39,19 @@ The application is served at <http://127.0.0.1:5173>; the OpenAPI UI is at <http
 - Demo fixtures require `STOCKLLM_ENABLE_DEMO=1` and must never become a production fallback.
 - Store secrets through the system credential store. Do not write credentials to SQLite, logs, fixtures, or committed environment files.
 - Use official shadcn/ui components and follow the [design system](docs/design-system.en.md) for shared UI behavior.
+- Declare the project version only in `pyproject.toml`. Other manifests must not carry a `version` field; read it at build or runtime instead.
+
+## Changelog
+
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/). It is the only stored copy of release notes: GitHub Releases, readers of the repository, and the in-app "versions and updates" panel all read it.
+
+- Heading format is fixed as `## [x.y.z] - YYYY-MM-DD`; `## [Unreleased]` holds work that has not shipped yet.
+- Group entries under `### 新增`, `### 变更`, and `### 修复` (Added, Changed, Fixed).
+- Write each entry on a single line. The parser does not fold continuation lines.
+- Record only what users can observe. Internal refactors, dependency bumps, and test changes stay out of the changelog.
+- To release, add a section below `[Unreleased]` and update the version in `pyproject.toml`.
+
+`backend/tests/test_changelog.py` validates heading format, ordering, duplicate versions, single-line entries, and that the current version has a section. A malformed changelog fails the tests instead of rendering as an empty panel.
 
 ## Tests
 

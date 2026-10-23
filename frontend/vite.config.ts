@@ -43,5 +43,10 @@ export default defineConfig({
     proxy: {
       '/api': apiTarget,
     },
+    // CHANGELOG.md lives at the repository root and is imported by the app so
+    // the in-app release notes and the repository file stay identical.
+    fs: {
+      allow: ['..'],
+    },
   },
 })

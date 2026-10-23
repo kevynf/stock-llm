@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Clipboard, Download, ExternalLink, HardDrive, KeyRound, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { ChevronDown, Clipboard, CloudOff, Download, ExternalLink, HardDrive, Info, KeyRound, RefreshCw, Rocket, ShieldCheck, Trash2 } from 'lucide-react'
 import { api, openDataDirectory } from '../api'
 import type { StorageScope } from '../types'
 import { AIConnectionStatus } from '../components/Status'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { compareVersions, parseVersion, RELEASES } from '@/lib/changelog'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -12,6 +13,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -81,13 +83,21 @@ function ModelSettings() {
 function StorageSettings() {
   const queryClient = useQueryClient()
   const storage = useQuery({ queryKey: ['system-storage'], queryFn: api.storage })
+  const cache = useQuery({ queryKey: ['system-cache'], queryFn: api.cacheStats })
   const [pendingScopes, setPendingScopes] = useState<StorageScope[] | null>(null)
+  const prune = useMutation({
+    mutationFn: api.pruneCache,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['system-cache'] })
+    },
+  })
   const clear = useMutation({
     mutationFn: (scopes: StorageScope[]) => api.clearStorage(scopes),
     onSuccess: async () => {
       setPendingScopes(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['system-storage'] }),
+        queryClient.invalidateQueries({ queryKey: ['system-cache'] }),
         queryClient.invalidateQueries({ queryKey: ['system-logs'] }),
         queryClient.invalidateQueries({ queryKey: ['providers'] }),
         queryClient.invalidateQueries({ queryKey: ['stock'] }),
@@ -115,6 +125,41 @@ function StorageSettings() {
           </TableRow>)}</TableBody>
         </Table>
         {storage.error ? <Alert variant="destructive"><AlertDescription>{storage.error.message}</AlertDescription></Alert> : null}
+      </CardContent>
+    </Card>
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><HardDrive />结构化缓存</CardTitle>
+        <CardDescription>日线、财务、行业、交易日历、资讯和正文按实体归一化保存，可增量更新并在不同研究之间复用。</CardDescription>
+        <CardAction><Button variant="outline" size="sm" onClick={() => prune.mutate()} disabled={prune.isPending}><Trash2 data-icon="inline-start" />{prune.isPending ? '正在清理' : '按预算清理'}</Button></CardAction>
+      </CardHeader>
+      <CardContent>
+        {cache.data ? <>
+          <div className="mb-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+            <span>占用 <span className="font-mono tabular-nums text-foreground">{formatBytes(cache.data.bytes)}</span></span>
+            <span>预算 <span className="font-mono tabular-nums text-foreground">{formatBytes(cache.data.budget_bytes)}</span></span>
+            {cache.data.over_budget ? <Badge variant="destructive">超出预算</Badge> : null}
+          </div>
+          <Table>
+            <TableHeader><TableRow><TableHead>数据类别</TableHead><TableHead className="text-right">条目数</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {[
+                ['日线行情', cache.data.daily_bars],
+                ['覆盖证券', cache.data.instruments],
+                ['财务报告期', cache.data.financial_periods],
+                ['行业分类', cache.data.industries],
+                ['交易日历', cache.data.calendar_days],
+                ['资讯与公告', cache.data.content_items],
+                ['外部正文', cache.data.documents],
+              ].map(([label, value]) => <TableRow key={String(label)}>
+                <TableCell className="font-medium">{label}</TableCell>
+                <TableCell className="text-right font-mono tabular-nums">{value}</TableCell>
+              </TableRow>)}
+            </TableBody>
+          </Table>
+          {prune.data ? <p className="mt-2 text-sm text-muted-foreground">上次清理释放 {formatBytes(prune.data.bytes_freed)}。</p> : null}
+        </> : <p className="text-sm text-muted-foreground">正在读取缓存统计…</p>}
+        {cache.error ? <Alert variant="destructive"><AlertDescription>{cache.error.message}</AlertDescription></Alert> : null}
       </CardContent>
     </Card>
     <AlertDialog open={pendingScopes !== null} onOpenChange={(open) => { if (!open && !clear.isPending) setPendingScopes(null) }}>
@@ -191,10 +236,130 @@ function DiagnosticsSettings() {
   </>
 }
 
+function AboutSettings() {
+  const queryClient = useQueryClient()
+  const diagnostics = useQuery({ queryKey: ['system-diagnostics'], queryFn: api.diagnostics })
+  const installed = diagnostics.data?.app_version
+  const releases = useQuery({ queryKey: ['system-releases'], queryFn: () => api.releases() })
+  const refresh = useMutation({
+    mutationFn: () => api.releases(true),
+    onSuccess: (data) => queryClient.setQueryData(['system-releases'], data),
+  })
+  const [expanded, setExpanded] = useState(false)
+  const remote = releases.data
+  const canCheck = remote?.status === 'ok'
+  const hasUpdate = Boolean(remote?.update_available)
+  // Only versions *newer* than the running build are worth surfacing. Releases
+  // missing from the bundled changelog are still older installations, not
+  // upgrades, so they must not be listed as "not yet installed".
+  const bundled = new Set(RELEASES.map((item) => item.version))
+  const installedKey = parseVersion(installed ?? '')
+  const remoteOnly = canCheck
+    ? (remote?.releases ?? []).filter((item) => {
+        if (bundled.has(item.version)) return false
+        const candidate = parseVersion(item.version)
+        if (!candidate || !installedKey) return false
+        return compareVersions(candidate, installedKey) > 0
+      })
+    : []
+  const currentRelease = RELEASES.find((item) => item.version === installed) ?? RELEASES[0]
+  const olderReleases = RELEASES.filter((item) => item !== currentRelease)
+
+  return <>
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Info />版本与更新</CardTitle>
+        <CardDescription>当前安装的版本，以及每个版本带来的变化。</CardDescription>
+        <CardAction><div className="flex items-center gap-2">
+          {hasUpdate ? <Badge variant="outline" className="border-amber-500/50 text-amber-500">有新版本</Badge> : null}
+          <Badge variant="outline">v{installed ?? '…'}</Badge>
+        </div></CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {remote?.status === 'unavailable' ? <Alert>
+          <CloudOff />
+          <AlertTitle>无法检查更新</AlertTitle>
+          <AlertDescription>{remote.message ?? '网络不可用，当前只显示安装包内置的更新日志。'}</AlertDescription>
+        </Alert> : null}
+
+        {hasUpdate ? <Alert className="border-amber-500/40">
+          <Rocket />
+          <AlertTitle>发现新版本 v{remote?.latest_version}</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <span>覆盖安装即可保留研究记录、自选股和设置。应用不会自动下载，需要你手动下载安装包。</span>
+            <Button size="sm" render={<a href={`https://github.com/kevynf/stock-llm/releases/tag/v${remote?.latest_version}`} target="_blank" rel="noreferrer" />}><ExternalLink data-icon="inline-start" />前往下载 v{remote?.latest_version}</Button>
+          </AlertDescription>
+        </Alert> : null}
+
+        {remoteOnly.length ? <div className="flex flex-col gap-3">
+          <span className="text-sm font-medium">尚未安装的版本</span>
+          {remoteOnly.map((release) => <div key={release.version} className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-dashed p-3">
+            <span className="font-mono text-sm font-medium">v{release.version}</span>
+            {release.published_at ? <span className="text-sm text-muted-foreground tabular-nums">{release.published_at.slice(0, 10)}</span> : null}
+            <Button variant="ghost" size="icon-sm" className="ml-auto" render={<a href={release.url} target="_blank" rel="noreferrer" aria-label={`查看 v${release.version} 发布说明`} />} aria-label={`查看 v${release.version} 发布说明`} title="查看发布说明"><ExternalLink /></Button>
+          </div>)}
+        </div> : null}
+
+        {remote?.status === 'ok' && !hasUpdate ? <p className="text-sm text-muted-foreground">
+          已是最新版本{remote.checked_at ? `，最后检查于 ${new Date(remote.checked_at).toLocaleString('zh-CN')}` : ''}。
+        </p> : null}
+
+        <Collapsible open={expanded} onOpenChange={setExpanded}>
+          <div className="flex flex-col gap-3">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <span className="text-sm font-medium">更新日志</span>
+              <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
+                <ChevronDown className="transition-transform group-aria-expanded/button:rotate-180" />
+                {expanded ? '收起' : '查看全部'}
+              </CollapsibleTrigger>
+            </div>
+            {currentRelease ? <div className="flex flex-col gap-3 rounded-lg border p-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="font-mono text-sm font-medium">v{currentRelease.version}</span>
+                {currentRelease.date ? <span className="text-sm text-muted-foreground tabular-nums">{currentRelease.date}</span> : null}
+                <Badge variant="outline" className="ml-auto">当前版本</Badge>
+              </div>
+              {currentRelease.sections.map((section) => <div key={section.title} className="flex flex-col gap-1">
+                <span className="text-xs font-medium tracking-wide text-muted-foreground">{section.title}</span>
+                <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+                  {section.items.map((item) => <li className="break-words" key={item}>{item}</li>)}
+                </ul>
+              </div>)}
+            </div> : null}
+            <CollapsibleContent className="flex flex-col gap-3">
+              {olderReleases.map((release) => <div key={release.version} className="flex flex-col gap-3 rounded-lg border p-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-mono text-sm font-medium">v{release.version}</span>
+                  {release.date ? <span className="text-sm text-muted-foreground tabular-nums">{release.date}</span> : null}
+                </div>
+                {release.sections.map((section) => <div key={section.title} className="flex flex-col gap-1">
+                  <span className="text-xs font-medium tracking-wide text-muted-foreground">{section.title}</span>
+                  <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+                    {section.items.map((item) => <li className="break-words" key={item}>{item}</li>)}
+                  </ul>
+                </div>)}
+              </div>)}
+            </CollapsibleContent>
+          </div>
+        </Collapsible>
+      </CardContent>
+      <CardFooter className="flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={() => refresh.mutate()} disabled={refresh.isPending || releases.isPending}>
+          {refresh.isPending ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}检查更新
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          覆盖安装即可保留研究记录、自选股和设置。应用不会自动下载更新，以免在后台中断正在进行的研究。
+        </p>
+      </CardFooter>
+    </Card>
+  </>
+}
+
 export function SettingsPage() {
   return <div className="flex w-full flex-col gap-4">
     <ModelSettings />
     <StorageSettings />
     <DiagnosticsSettings />
+    <AboutSettings />
   </div>
 }

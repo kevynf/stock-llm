@@ -39,6 +39,20 @@ cd stock-llm
 - 示例快照必须显式设置 `STOCKLLM_ENABLE_DEMO=1` 才能使用，且不得成为生产环境回退。
 - 密钥通过系统密钥库保存，不得写入 SQLite、日志、测试数据或已提交的环境文件。
 - 共享界面使用 shadcn/ui 官方组件，并遵守[界面设计系统](docs/design-system.md)。
+- 项目版本号只在 `pyproject.toml` 中声明。其他清单文件不得写入 `version` 字段；需要版本时在构建或运行时读取。
+
+## 更新日志
+
+`CHANGELOG.md` 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。它是发行说明的唯一存储位置：GitHub Releases、开发者阅读的文档和应用内的「版本与更新」面板都取自同一份文件。
+
+- 标题格式固定为 `## [x.y.z] - YYYY-MM-DD`，`## [Unreleased]` 用于记录尚未发布的改动。
+- 分组使用 `### 新增`、`### 变更`、`### 修复`。
+- 每条记录写成一行，不要在中间人为换行；解析器不处理续行。
+- 只写用户能感知的变化。内部重构、依赖升级和测试调整不进入更新日志。
+- 发布新版本时在 `[Unreleased]` 下方新增小节，并同步修改 `pyproject.toml` 的版本号。
+
+`backend/tests/test_changelog.py` 会校验标题格式、版本顺序、重复版本、单行条目以及当前版本是否有对应小节。格式错误会让测试失败，而不是让应用内的面板变成空白。
+
 
 ## 测试
 

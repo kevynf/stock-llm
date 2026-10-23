@@ -26,12 +26,11 @@ jobs:
           PUSH_TAG: ${{ github.ref_name }}
           REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
-          $config = Get-Content -Raw -Encoding utf8 src-tauri/tauri.conf.json | ConvertFrom-Json
-          $expectedTag = "v$($config.version)"
+          $expectedTag = "v$((Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value)"
           $releaseTag = if ($env:EVENT_NAME -eq "push") { $env:PUSH_TAG } else { $env:REQUESTED_TAG }
 
           if ($releaseTag -ne $expectedTag) {
-            throw "Release tag '$releaseTag' does not match desktop version '$expectedTag'."
+            throw "Release tag '$releaseTag' does not match project version '$expectedTag'."
           }
 
           "tag=$releaseTag" >> $env:GITHUB_OUTPUT

@@ -64,7 +64,7 @@ coverage.xml
 .tmp/
 
 # Runtime cache/data
-cache/
+/cache/
 
 # Local application data
 .stockllm/

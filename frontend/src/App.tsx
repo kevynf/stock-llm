@@ -31,6 +31,8 @@ import {
 } from '@/components/ui/sidebar'
 import { Spinner } from '@/components/ui/spinner'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { useQuery } from '@tanstack/react-query'
+import { api } from './api'
 import {
   contentOffset,
   departingPageOffset,
@@ -161,8 +163,16 @@ export function App() {
   const [openViews, setOpenViews] = useState<Set<ViewId>>(() => new Set(['selection']))
   const [selectionKey, setSelectionKey] = useState(0)
   const [selectionRunning, setSelectionRunning] = useState(false)
-  const [researchCode, setResearchCode] = useState('600519')
+  const [researchCode, setResearchCode] = useState('')
   const [historyRunId, setHistoryRunId] = useState<string | null>(null)
+  const [updateAvailable] = useState(false)
+  // The running backend owns the version. Until the first diagnostics call
+  // resolves, show nothing rather than guessing from release notes.
+  const appVersion = useQuery({
+    queryKey: ['system-diagnostics'],
+    queryFn: api.diagnostics,
+    staleTime: Infinity,
+  }).data?.app_version
   const closeTimersRef = useRef(new Map<ViewId, number>())
   const reduceMotion = useReducedMotion()
   const currentView = view === 'history-report'
@@ -211,7 +221,7 @@ export function App() {
     const closingView = view
     const targetView: ViewId = view === 'history-report' ? 'history' : 'selection'
     navigate(targetView, view === 'history-report' ? 'pop' : 'replace')
-    if (view === 'research') setResearchCode('600519')
+    if (view === 'research') setResearchCode('')
     const timer = window.setTimeout(() => {
       setOpenViews((current) => {
         const next = new Set(current)
@@ -269,6 +279,18 @@ export function App() {
         </SidebarContent>
         <SidebarFooter>
           <SidebarMenu className="gap-2">
+            <SidebarMenuItem>
+              <SidebarMenuButton tooltip={appVersion ? `StockLLM v${appVersion}` : 'StockLLM'} onClick={() => navigate('settings')}>
+                <span className="relative flex size-4 shrink-0 items-center justify-center">
+                  <Info className="size-4" />
+                  {updateAvailable ? <span className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-500" aria-hidden /> : null}
+                </span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate">{appVersion ? `v${appVersion}` : 'StockLLM'}</span>
+                  {updateAvailable ? <span className="shrink-0 text-xs text-amber-500">有新版本</span> : null}
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarToggleButton />
             </SidebarMenuItem>

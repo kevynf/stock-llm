@@ -1,5 +1,7 @@
 import type {
   BatchDeleteResponse,
+  CachePruneResult,
+  CacheStatistics,
   ChatSession,
   ChatSummary,
   DeleteResponse,
@@ -10,6 +12,7 @@ import type {
   ModelConfigView,
   ModelTestResponse,
   ProviderCheck,
+  ReleaseCheck,
   SelectionRun,
   SkillDefinition,
   StorageScope,
@@ -61,9 +64,14 @@ function requestUrl(path: string) {
   return origin ? `${origin}${normalizedPath}` : normalizedPath
 }
 
-function runtimeHeaders(headers?: HeadersInit) {
+function runtimeHeaders(headers?: HeadersInit, method?: string) {
   const result = new Headers(headers)
-  if (!result.has('Content-Type')) result.set('Content-Type', 'application/json')
+  const verb = (method ?? 'GET').toUpperCase()
+  // GET/HEAD carry no body, and sending a JSON content type makes browsers
+  // preflight cross-origin requests for no reason.
+  if (verb !== 'GET' && verb !== 'HEAD' && !result.has('Content-Type')) {
+    result.set('Content-Type', 'application/json')
+  }
   if (runtime.token) result.set('X-StockLLM-Token', runtime.token)
   return result
 }
@@ -122,7 +130,7 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = DEFAULT_
     response = await fetch(requestUrl(path), {
       ...init,
       signal: controller.signal,
-      headers: runtimeHeaders(init?.headers),
+      headers: runtimeHeaders(init?.headers, init?.method),
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
@@ -148,7 +156,7 @@ async function download(path: string, body: unknown, timeoutMs = 120_000): Promi
     const response = await fetch(requestUrl(path), {
       method: 'POST',
       signal: controller.signal,
-      headers: runtimeHeaders(),
+      headers: runtimeHeaders(undefined, 'POST'),
       body: JSON.stringify(body),
     })
     if (!response.ok) throw new Error(await errorMessage(response))
@@ -221,6 +229,13 @@ export const api = {
   }),
   testModel: () => request<ModelTestResponse>('/api/v1/models/test', { method: 'POST' }, 120_000),
   storage: () => request<StorageStatistics>('/api/v1/system/storage'),
+  cacheStats: () => request<CacheStatistics>('/api/v1/system/cache'),
+  pruneCache: () => request<CachePruneResult>('/api/v1/system/cache/prune', { method: 'POST' }),
+  releases: (refresh = false) => request<ReleaseCheck>(
+    `/api/v1/system/releases${refresh ? '?refresh=true' : ''}`,
+    undefined,
+    15_000,
+  ),
   clearStorage: (scopes: StorageScope[]) => request<StorageStatistics>('/api/v1/system/storage/clear', {
     method: 'POST', body: JSON.stringify({ scopes }),
   }),

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, ChevronDown, Database, History, Play, ShieldCheck, Sparkles } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -9,6 +9,8 @@ import { EmptyState } from '../components/EmptyState'
 import { ResearchChat } from '../components/ResearchChat'
 import { evidenceSourceDisplayName, FreshnessStatus, recommendationClassName, recommendationLabel, recommendationVariant, ResolutionStatus, semanticBadgeClassName, sourceDisplayNames, SourceStatus } from '../components/Status'
 import { formatDataDate, formatDataTime, formatEvidenceTime } from '@/lib/date'
+import { describeDuration, useElapsed } from '@/lib/duration'
+import { notifyResearchComplete, notifyResearchFailed } from '@/lib/notifications'
 import { contentOffset, reducedFadeTransition, resultStagger, spatialSpring } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -43,6 +45,9 @@ const selectionStages: Record<string, SelectionStage> = {
   comparing: { value: 75, label: '比较候选股票', count: '3 / 4' },
   complete: { value: 100, label: '研究完成', count: '4 / 4' },
 }
+/** Progress within the "preparing" stage, where most of the wait happens. */
+const PREPARING_BASE = 25
+const PREPARING_SPAN = 25
 const riskLabels = { conservative: '稳健', balanced: '平衡', active: '积极' } as const
 const horizonLabels = { short: '短期 1–4 周', medium: '中期 1–6 月', long: '长期 6 月以上' } as const
 const strategyLabels = { trend: '趋势', quality: '质量', stability: '平稳' } as const
@@ -93,6 +98,7 @@ export function SelectionWorkspace({ onOpenResearch, onOpenChats, onRunningChang
   const [selected, setSelected] = useState<Candidate | null>(null)
   const [runId, setRunId] = useState<string | null>(() => historicalRunId ?? null)
   const [stage, setStage] = useState<SelectionStage>(initialStage)
+  const [resolved, setResolved] = useState<{ done: number; total: number }>({ done: 0, total: 0 })
   useEffect(() => {
     setRunId(historicalRunId ?? null)
     setSelected(null)
@@ -150,6 +156,28 @@ export function SelectionWorkspace({ onOpenResearch, onOpenChats, onRunningChang
         setStage({ ...next, label })
       }
     }
+    const handleCandidate = (event: Event) => {
+      const payload = parseEventPayload(event)
+      const done = typeof payload?.done === 'number' ? payload.done : 0
+      const total = typeof payload?.total === 'number' ? payload.total : 0
+      if (!total) return
+      setResolved({ done, total })
+      const name = typeof payload?.name === 'string' ? payload.name : ''
+      setStage((current) => {
+        // Most of the wall time is spent here, so the bar should move within the
+        // "preparing" stage instead of jumping only when the stage changes.
+        const ratio = done / total
+        const value = Math.max(
+          current.value,
+          Math.round(PREPARING_BASE + PREPARING_SPAN * Math.min(ratio, 1)),
+        )
+        return {
+          ...current,
+          value,
+          label: name ? `正在核验 ${done} / ${total} · ${name}` : `正在核验 ${done} / ${total}`,
+        }
+      })
+    }
     const handleFailure = (event: Event) => {
       const payload = parseEventPayload(event)
       if (payload) {
@@ -166,6 +194,7 @@ export function SelectionWorkspace({ onOpenResearch, onOpenChats, onRunningChang
       refreshRun()
     }
     events.addEventListener('stage', handleStage)
+    events.addEventListener('candidate', handleCandidate)
     events.addEventListener('error', handleFailure)
     events.addEventListener('end', handleEnd)
     return () => {
@@ -188,6 +217,34 @@ export function SelectionWorkspace({ onOpenResearch, onOpenChats, onRunningChang
       ? { ...stage, label: '研究未完成' }
       : stage
   const isRunning = createRun.isPending || runStatus === 'pending' || runStatus === 'running'
+  const elapsed = useElapsed(isRunning)
+  const durationHint = useMemo(
+    () => describeDuration({
+      seconds: elapsed,
+      done: resolved.done,
+      total: resolved.total,
+      fromCache: false,
+    }),
+    [elapsed, resolved.done, resolved.total],
+  )
+  const completedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!run || historicalRunId) return
+    if (run.status === 'complete') {
+      if (completedRef.current === run.id) return
+      completedRef.current = run.id
+      void notifyResearchComplete(
+        run.candidate_count,
+        run.ai_selection.top_three[0]?.name,
+      )
+      return
+    }
+    if (run.status === 'failed') {
+      if (completedRef.current === run.id) return
+      completedRef.current = run.id
+      void notifyResearchFailed(run.error ?? '请检查数据源状态后重试。')
+    }
+  }, [historicalRunId, run])
   useEffect(() => {
     onRunningChange?.(isRunning)
     return () => onRunningChange?.(false)
@@ -215,7 +272,7 @@ export function SelectionWorkspace({ onOpenResearch, onOpenChats, onRunningChang
             : <motion.div key="latest-date" layout={!reduceMotion} initial={{ opacity: 0, y: reduceMotion ? 0 : -contentOffset }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reduceMotion ? 0 : contentOffset }} transition={reduceMotion ? reducedFadeTransition : { y: spatialSpring, opacity: reducedFadeTransition }}><Field><FieldLabel htmlFor="latest-research-date">研究日期</FieldLabel><Input id="latest-research-date" type="date" value={new Date().toISOString().slice(0, 10)} disabled readOnly /><FieldDescription>日期由数据源确认，研究完成后显示实际有效交易日。</FieldDescription></Field></motion.div>}
         </AnimatePresence>
       </FieldGroup></ScrollArea></CardContent>
-      <CardFooter><Button className="w-full" disabled={isRunning} onClick={() => createRun.mutate()}>{isRunning ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}开始研究</Button></CardFooter>
+      <CardFooter className="flex flex-col items-stretch gap-2"><Button className="w-full" disabled={isRunning} onClick={() => createRun.mutate()}>{isRunning ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}开始研究</Button>{!isRunning ? <p className="text-center text-xs text-muted-foreground">首次研究需要抓取行情与财报，约 40–90 秒；当天再次研究会直接读取本地缓存，通常几秒完成。</p> : null}</CardFooter>
           </Card></motion.div>}
       </AnimatePresence>
     </motion.div>
@@ -229,6 +286,10 @@ export function SelectionWorkspace({ onOpenResearch, onOpenChats, onRunningChang
             <ProgressLabel className="flex items-center gap-2">{isRunning ? <Spinner aria-label="研究进行中" /> : null}<AnimatePresence initial={false} mode="popLayout"><motion.span key={progress.label} initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={reducedFadeTransition}>{progress.label}</motion.span></AnimatePresence></ProgressLabel>
             <ProgressValue>{() => <AnimatePresence initial={false} mode="popLayout"><motion.span key={progress.count} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={reducedFadeTransition}>{progress.count}</motion.span></AnimatePresence>}</ProgressValue>
           </Progress>
+          {isRunning ? <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className={cn('tabular-nums', durationHint.overdue ? 'text-amber-500' : 'text-muted-foreground')}>{durationHint.label}</span>
+            <span className="text-muted-foreground">研究在后台继续，可以切换页面</span>
+          </div> : null}
           <AnimatePresence initial={false} mode="popLayout">
             {createRun.isPending ? <motion.div key="creating" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={reducedFadeTransition} className="flex min-w-0 flex-wrap items-center gap-2"><SourceStatus status="pending" /><span className="text-sm text-muted-foreground">正在建立新的研究任务</span></motion.div> : run ? <motion.div key={`${run.id}-${run.provider.status}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={reducedFadeTransition} className="flex min-w-0 flex-wrap items-center gap-2"><SourceStatus status={run.provider.status} />{run.provider.status === 'pending' ? <span className="text-sm text-muted-foreground">正在获取研究数据</span> : <>{sourceDisplayNames(run.provider.source).map((source) => <Badge variant="outline" key={source}>{source}</Badge>)}<span className="text-sm text-muted-foreground">{run.provider.status === 'historical' ? `行情日期 ${formatDataDate(run.provider.as_of)}` : `价格获取于 ${formatEvidenceTime(run.provider.as_of, run.provider.fetched_at)}`}</span></>}</motion.div> : null}
           </AnimatePresence>
