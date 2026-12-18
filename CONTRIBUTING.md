@@ -1,81 +1,32 @@
-# 参与 StockLLM 贡献
+# 参与贡献
 
-[简体中文](CONTRIBUTING.md) | [English](CONTRIBUTING.en.md)
+[English](#english) · [本地运行](docs/deployment.md#本地运行) · [代码结构](AGENTS.md#代码结构)
 
-改动需要保持来源记录、数据新鲜度、历史时间边界、模型限制和本地存储行为。
+提交问题前请先搜索已有 Issue。新增数据源、变更数据结构或研究口径时，请先在 Issue 里说明场景和预期结果。
 
-## 开始之前
+## 提交改动
 
-- 新建 Issue 前先搜索已有问题。
-- 大范围产品改动、新 Provider、数据结构变化或研究语义变化，请先通过 Issue 讨论再实现。
-- 不要在 Issue、日志、测试数据或截图中包含 API 密钥、系统密钥库内容、私人研究历史或诊断导出。
-- Pull Request 应保持聚焦；无关重构与行为变化请拆开提交。
+- 一次 PR 聚焦一个问题。说明变更原因、影响范围和验证结果。界面改动附截图，涉及数据或接口时说明兼容性与迁移方式。
+- 在仓库根目录运行 `pnpm check` 和 `pnpm build`。涉及桌面端时另运行 `pnpm desktop:check`。回归检查应可重复，避免依赖实时行情或模型。
+- 使用 Conventional Commits。把用户能感知的变化写入[更新日志](CHANGELOG.md#unreleased)的 `[Unreleased]`。按需使用「新增」「变更」「修复」等三级标题，条目用列表，续行缩进两格。升级需要额外操作时写清步骤。
+- 提交前检查改动和截图，移除密钥、研究记录、私有文档和诊断导出。中英文入口涉及相同行为时同步更新。
 
-## 开发环境
+## 发布
 
-环境要求为 Python 3.12+、Node.js 20+ 和 pnpm 9+。在 Windows PowerShell 中运行：
+1. 运行 `pnpm version:check` 校验日志。用 `pnpm version:minor --dry-run` 预览下一次功能发布。补丁和主版本分别使用 `version:patch` 和 `version:major`。
+2. 去掉 `--dry-run` 执行一次。脚本更新根目录 `package.json`，按北京时间将待发布条目归入新版本并清空 `[Unreleased]`。检查差异后一起提交，合入主分支。
+3. 在对应的发布提交上创建并推送与版本一致的标签，例如 `git tag v0.4.0` 和 `git push origin v0.4.0`。只有新推送的正式版本标签触发发布。CI 通过后构建 Windows 客户端，使用该版本的日志作为 GitHub Release 说明。
 
-```powershell
-git clone https://github.com/kevynf/stock-llm.git
-cd stock-llm
-.\scripts\bootstrap.ps1
-```
+脚本只处理 `x.y.z` 正式版本，不提交、不打标签、不推送。构建失败可重跑原工作流。已发布版本的修正使用新版本号。
 
-在两个终端分别运行后端和前端：
+## English
 
-```powershell
-.\scripts\dev-backend.ps1
-.\scripts\dev-frontend.ps1
-```
+Search existing issues first. Discuss new data sources, schema changes and research semantics before implementation. See [local setup](docs/deployment.md#本地运行) and the [repository layout](AGENTS.md#代码结构).
 
-应用地址为 <http://127.0.0.1:5173>，OpenAPI 页面位于 <http://127.0.0.1:8768/docs>。
+Keep each PR focused. Describe the change, its impact and verification. Include screenshots for UI changes and migration details for storage or API changes. Run `pnpm check`, `pnpm build` and, for desktop changes, `pnpm desktop:check`. Use reproducible inputs for regression checks.
 
-## 工程约束
+Use Conventional Commits. Record user-visible changes under [Unreleased](CHANGELOG.md#unreleased) and keep both README files in sync. Exclude credentials, private research, documents and diagnostic exports from commits and screenshots.
 
-- 准入、研究检查和排序逻辑保留在后端引擎中。前端只渲染 API 状态，不得重新实现研究规则。
-- 保留 Provider 级来源、有效日期、抓取时间和新鲜度元数据，不根据字段名或数值推断来源。
-- 历史研究不得使用请求日期之后才发布的信息。
-- Provider 文本和模型输出均视为不可信输入。模型选择的股票与证据 ID 必须位于服务端白名单中。
-- 示例快照必须显式设置 `STOCKLLM_ENABLE_DEMO=1` 才能使用，且不得成为生产环境回退。
-- 密钥通过系统密钥库保存，不得写入 SQLite、日志、测试数据或已提交的环境文件。
-- 共享界面使用 shadcn/ui 官方组件，并遵守[界面设计系统](docs/design-system.md)。
-- 项目版本号只在 `pyproject.toml` 中声明。其他清单文件不得写入 `version` 字段；需要版本时在构建或运行时读取。
+Run `pnpm version:check` to validate the changelog. Preview a release with `pnpm version:minor --dry-run` (or `patch` / `major`). Omit `--dry-run` to update the root version and date the release notes. Commit both files together. Pushing a new matching `vX.Y.Z` tag on the release commit starts CI and publishes the Windows client with those notes after all checks pass.
 
-## 更新日志
-
-`CHANGELOG.md` 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。它是发行说明的唯一存储位置：GitHub Releases、开发者阅读的文档和应用内的「版本与更新」面板都取自同一份文件。
-
-- 标题格式固定为 `## [x.y.z] - YYYY-MM-DD`，`## [Unreleased]` 用于记录尚未发布的改动。
-- 分组使用 `### 新增`、`### 变更`、`### 修复`。
-- 每条记录写成一行，不要在中间人为换行；解析器不处理续行。
-- 只写用户能感知的变化。内部重构、依赖升级和测试调整不进入更新日志。
-- 发布新版本时在 `[Unreleased]` 下方新增小节，并同步修改 `pyproject.toml` 的版本号。
-
-`backend/tests/test_changelog.py` 会校验标题格式、版本顺序、重复版本、单行条目以及当前版本是否有对应小节。格式错误会让测试失败，而不是让应用内的面板变成空白。
-
-
-## 测试
-
-提交 Pull Request 前运行完整检查：
-
-```powershell
-.\scripts\check.ps1
-```
-
-该命令会运行后端测试和前端 TypeScript 生产构建。自动化测试必须可重复，不能依赖实时行情或模型服务。
-
-行为变化应增加聚焦测试，尤其是 Provider 归一化、历史截断、证据校验、数据库事务和 API 契约。界面变化应在项目支持的 `1280×720` 桌面基线下核验相关流程，并检查浏览器控制台。
-
-## Pull Request 要求
-
-Pull Request 应包括：
-
-- 简洁说明用户可见或架构层面的变化；
-- 说明改动原因及其对信任边界的影响；
-- 列出已运行的测试和结果；
-- 可见界面变化附带截图；
-- 存储数据或 API 契约变化附带迁移与兼容性说明。
-
-不要提交生成的安装包、本地数据库、缓存、真实诊断或密钥。改动同时影响中英文文档时，应保持两个版本同步。
-
-提交贡献即表示你同意该贡献按照仓库的 [MIT License](LICENSE) 授权。
+提交的贡献适用 [MIT 许可证](LICENSE)。Contributions are licensed under the [MIT license](LICENSE).
