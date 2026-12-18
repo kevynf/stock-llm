@@ -1,0 +1,86 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stockllm
+      POSTGRES_USER: stockllm_admin
+      POSTGRES_PASSWORD: "${STOCKLLM_ADMIN_DB_PASSWORD:?Set STOCKLLM_ADMIN_DB_PASSWORD}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "stockllm_admin", "-d", "stockllm"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 10s
+
+  setup:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+      target: setup
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      STOCKLLM_ADMIN_DATABASE_URL: "postgresql://stockllm_admin:${STOCKLLM_ADMIN_DB_PASSWORD:?Set STOCKLLM_ADMIN_DB_PASSWORD}@postgres:5432/stockllm"
+      DATABASE_URL: &app-url "postgresql://stockllm_app:${STOCKLLM_APP_DB_PASSWORD:?Set STOCKLLM_APP_DB_PASSWORD}@postgres:5432/stockllm"
+      STOCKLLM_MARKET_DATABASE_URL: &market-url "postgresql://stockllm_market:${STOCKLLM_MARKET_DB_PASSWORD:?Set STOCKLLM_MARKET_DB_PASSWORD}@postgres:5432/stockllm"
+
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+      target: runtime
+      args:
+        WITH_PYTHON_SDK: "${STOCKLLM_WITH_PYTHON_SDK:-0}"
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8768:8768"
+    volumes:
+      - app-state:/var/lib/stockllm
+    environment:
+      DATABASE_URL: *app-url
+      STOCKLLM_HOST: "0.0.0.0"
+      STOCKLLM_PORT: "8768"
+      STOCKLLM_LOCAL_PROXY: "1"
+      STOCKLLM_APP_TOKEN: "${STOCKLLM_APP_TOKEN:-}"
+      STOCKLLM_MARKET_DATABASE_URL: *market-url
+      STOCKLLM_CACHE_BUDGET_MB: "${STOCKLLM_CACHE_BUDGET_MB:-512}"
+      STOCKLLM_LIVE_POOL_SIZE: "${STOCKLLM_LIVE_POOL_SIZE:-24}"
+      STOCKLLM_AKTOOLS_URL: "${STOCKLLM_AKTOOLS_URL:-}"
+      STOCKLLM_AKTOOLS_TOKEN: "${STOCKLLM_AKTOOLS_TOKEN:-}"
+      STOCKLLM_SEARCH_AKTOOLS_URL: "${STOCKLLM_SEARCH_AKTOOLS_URL:-}"
+      STOCKLLM_SEARCH_AKTOOLS_TOKEN: "${STOCKLLM_SEARCH_AKTOOLS_TOKEN:-}"
+      STOCKLLM_DISABLE_KEYRING: "1"
+      STOCKLLM_MODEL: "${STOCKLLM_MODEL:-deepseek-flash}"
+      STOCKLLM_MODEL_BASE_URL: "${STOCKLLM_MODEL_BASE_URL:-https://api.deepseek.com}"
+      STOCKLLM_MODEL_API_KEY: "${STOCKLLM_MODEL_API_KEY:-}"
+      STOCKLLM_EMBEDDING_BASE_URL: "${STOCKLLM_EMBEDDING_BASE_URL:-}"
+      STOCKLLM_EMBEDDING_MODEL: "${STOCKLLM_EMBEDDING_MODEL:-}"
+      STOCKLLM_EMBEDDING_VERSION: "${STOCKLLM_EMBEDDING_VERSION:-}"
+      STOCKLLM_EMBEDDING_API_KEY: "${STOCKLLM_EMBEDDING_API_KEY:-}"
+      STOCKLLM_EMBEDDING_ALLOW_QUERY: "${STOCKLLM_EMBEDDING_ALLOW_QUERY:-false}"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:8768/api/v1/health', {signal: AbortSignal.timeout(4000)})
+          .then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 15s
+      timeout: 6s
+      retries: 8
+      start_period: 10s
+
+volumes:
+  postgres-data:
+  app-state:

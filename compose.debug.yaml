@@ -1,0 +1,5 @@
+services:
+  server:
+    command: ["node", "--inspect=0.0.0.0:9229", "--conditions=stockllm-dev", "--import", "tsx", "src/main.ts"]
+    ports:
+      - "127.0.0.1:9229:9229"

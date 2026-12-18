@@ -1,0 +1,82 @@
+name: stockllm-dev
+
+x-node-build: &node-build
+  context: .
+  dockerfile: apps/server/Dockerfile
+  target: development
+
+services:
+  postgres:
+    restart: "no"
+
+  setup:
+    build: *node-build
+    working_dir: /app/packages/database
+    command: ["pnpm", "run", "db:setup"]
+    volumes:
+      - ./packages/database/src:/app/packages/database/src:ro
+      - ./packages/database/tsconfig.json:/app/packages/database/tsconfig.json:ro
+      - ./packages/database/drizzle:/app/packages/database/drizzle:ro
+      - ./packages/database/knowledge.sql:/app/packages/database/knowledge.sql:ro
+      - ./packages/database/market_cache.sql:/app/packages/database/market_cache.sql:ro
+
+  server:
+    build: *node-build
+    restart: "no"
+    working_dir: /app/apps/server
+    command: ["pnpm", "run", "dev"]
+    ports: !reset []
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "400"
+    volumes:
+      - ./apps/server/src:/app/apps/server/src:ro
+      - ./plugins/python/worker.py:/app/plugins/python/worker.py:ro
+      - ./apps/server/tsconfig.json:/app/apps/server/tsconfig.json:ro
+      - ./packages/agent/src:/app/packages/agent/src:ro
+      - ./packages/contracts/src:/app/packages/contracts/src:ro
+      - ./packages/database/src:/app/packages/database/src:ro
+      - ./packages/knowledge/src:/app/packages/knowledge/src:ro
+      - ./packages/stock-data/src:/app/packages/stock-data/src:ro
+      - ./skills:/app/skills:ro
+
+  web:
+    build: *node-build
+    working_dir: /app/apps/web
+    init: true
+    command: ["pnpm", "exec", "vite", "--configLoader", "runner", "--host", "0.0.0.0"]
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      STOCKLLM_DEV_API_URL: http://server:8768
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./apps/web/src:/app/apps/web/src:ro
+      - ./apps/web/public:/app/apps/web/public:ro
+      - ./apps/web/index.html:/app/apps/web/index.html:ro
+      - ./apps/web/vite.config.ts:/app/apps/web/vite.config.ts:ro
+      - ./apps/web/tsconfig.app.json:/app/apps/web/tsconfig.app.json:ro
+      - ./apps/web/tsconfig.node.json:/app/apps/web/tsconfig.node.json:ro
+      - ./apps/web/tsconfig.json:/app/apps/web/tsconfig.json:ro
+      - ./packages/contracts/src:/app/packages/contracts/src:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  checks:
+    profiles: ["checks"]
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+      target: checks
+    init: true
+    environment:
+      CI: "true"
+    volumes:
+      - ./.tmp/docker-checks:/app/.tmp
