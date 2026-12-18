@@ -1,0 +1,28 @@
+{
+  "name": "stockllm",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "bootstrap": "pnpm install --frozen-lockfile",
+    "plugin:install": "node scripts/dev.mjs plugin:install",
+    "db:up": "node scripts/dev.mjs db:up",
+    "db:down": "node scripts/dev.mjs db:down",
+    "dev": "node scripts/dev.mjs",
+    "start": "node scripts/dev.mjs serve",
+    "desktop": "node scripts/dev.mjs desktop",
+    "desktop:check": "node apps/desktop/toolchain.mjs sync && node apps/desktop/node_modules/typescript/bin/tsc -p apps/desktop/tsconfig.json",
+    "desktop:build": "node apps/desktop/toolchain.mjs build --env=stable",
+    "version:check": "node scripts/version.mjs check",
+    "version:patch": "node scripts/version.mjs patch",
+    "version:minor": "node scripts/version.mjs minor",
+    "version:major": "node scripts/version.mjs major",
+    "check:ts": "pnpm -r run lint",
+    "check": "pnpm run check:ts",
+    "build:server": "pnpm --filter stockllm-server... run build",
+    "build": "pnpm -r run build"
+  }
+}

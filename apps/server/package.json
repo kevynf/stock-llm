@@ -1,0 +1,32 @@
+{
+  "name": "stockllm-server",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false --conditions=stockllm-dev --include \"../../packages/*/src/**/*.ts\" src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "lint": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.1.0",
+    "@fastify/static": "^9.0.0",
+    "@napi-rs/keyring": "^2.1.2",
+    "@stockllm/agent": "workspace:*",
+    "@stockllm/contracts": "workspace:*",
+    "@stockllm/database": "workspace:*",
+    "@stockllm/knowledge": "workspace:*",
+    "@stockllm/stock-data": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "fastify": "^5.12.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}
