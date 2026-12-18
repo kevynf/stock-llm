@@ -1,0 +1,214 @@
+import type { Bar, Block, DataRow, Evidence, Mode, RunInput } from '@stockllm/contracts'
+import type { AgentOptions } from '@stockllm/agent'
+import type { Result } from '@stockllm/stock-data'
+import { digest, problem, shanghaiDate } from '../support.js'
+import { symbol } from '../config.js'
+import { market } from '../market.js'
+import { latestCommon, releasedPeriods } from './periods.js'
+
+export const metricNames = {
+  net_profit: '净利润', operating_cash_flow: '经营现金流', roe: '净资产收益率',
+  debt_ratio: '资产负债率', profit_growth: '利润增速', revenue_growth: '营收增速',
+}
+
+type Emit = (block: Block) => Promise<void>
+type FinanceQuery = Parameters<AgentOptions['finance']>[0]
+
+export class Research {
+  private calls = new Map<string, Promise<unknown>>()
+  private evidence = new Set<string>()
+  readonly asOf: string
+  readonly mode: Mode
+  readonly observations: string[] = []
+  readonly versions: string[] = []
+  partial = false
+
+  constructor(readonly input: RunInput, readonly signal: AbortSignal, readonly emit: Emit,
+    private readonly seenDisclosures?: ReadonlySet<string>, private readonly data = market) {
+    this.asOf = input.as_of || shanghaiDate()
+    this.mode = input.data_mode
+  }
+
+  async cite(value: Omit<Evidence, 'id'> & {id?: string}) {
+    const { fetched_at, as_of, ...stable } = value
+    const id = value.id || digest(stable).slice(0, 16)
+    if (!this.evidence.has(id)) {
+      this.evidence.add(id)
+      await this.emit({ type: 'evidence', evidence: { ...stable, as_of, id, fetched_at: fetched_at || new Date().toISOString() } })
+    }
+    return id
+  }
+
+  async financials(codes: string[]) {
+    const rows: DataRow[] = []
+    const units: Record<string,string> = {}
+    const reports: Result<'financials'>[] = []
+    for (const code of codes) {
+      this.signal.throwIfAborted()
+      const result = await this.data.query('financials', {code,as_of:this.asOf,data_mode:this.mode},this.signal)
+      const periods = releasedPeriods(result,this.asOf)
+      reports.push({...result,periods})
+      if (!periods.length) {
+        this.partial = true
+        await this.emit({ type: 'notice', text: `${code} 截至 ${this.asOf} 无可核验的财报。` })
+      }
+    }
+    const common = codes.length > 1 ? latestCommon(reports) : undefined
+    if (codes.length > 1 && !common) {
+      this.partial = true
+      await this.emit({type:'notice',text:'所选公司没有共同可核验的报告期，下面仅列出各自披露的数据。'})
+    }
+    const facts = []
+    for (const result of reports) {
+      const {code,periods} = result
+      const annual = periods.filter(item => item.period.endsWith('-12-31')).slice(0, 3)
+      const selected = periods.filter(item => item === periods[0] || item.period === common || annual.includes(item))
+      const disclosed = []
+      for (const item of selected) {
+        const values: DataRow['values'] = {}
+        const lines = []
+        for (const [key, label] of Object.entries(metricNames)) {
+          const unit = item.units[key]
+          const amount = item.values[key] ?? null
+          if (amount !== null) {
+            if (!unit || (units[key] && units[key] !== unit)) throw problem(502, '财务数据缺少单位或单位不一致')
+            units[key] = unit
+          }
+          values[key] = amount
+          lines.push(`${label} ${amount === null ? '缺失' : `${amount}${unit}`}`)
+        }
+        const id = await this.cite({
+          title: `${result.name} · ${item.period} 财报`, code, text: lines.join('，'), source: item.source,
+          period: item.period, as_of: this.asOf, published_at: item.published_at, version: item.version,
+        })
+        rows.push({ code, name: result.name, period: item.period, values, evidence_ids: [id] })
+        disclosed.push({...item,values,evidence_id:id})
+      }
+      facts.push({code,name:result.name,periods:disclosed})
+    }
+    if (rows.length) {
+      const columns = Object.entries(metricNames).map(([key, label]) => ({ key, label, unit: units[key] || '' }))
+      const title = common ? `财报比较 · 最近共同报告期 ${common}` : '最新披露与近三年年报'
+      await this.emit({ type: 'table', title, columns, rows })
+      this.observations.push(digest(rows.map(row => [row.code, row.period, row.values])))
+    }
+    return {common_period:common ?? null,companies:facts}
+  }
+
+  async bars(code: string) {
+    const from = new Date(this.asOf)
+    from.setUTCDate(from.getUTCDate() - 365)
+    const response = await this.data.query('bars', {
+      code, as_of: this.asOf, start: from.toISOString().slice(0, 10), data_mode: this.mode,
+    }, this.signal)
+    const points: Bar[] = response.bars.filter(item => item.date <= this.asOf).sort((left,right) => left.date.localeCompare(right.date))
+    const latest = points.at(-1)
+    if (!latest) throw problem(404, '研究日之前没有可用行情')
+    if (response.missing_dates.length) {
+      this.partial = true
+      await this.emit({type:'notice', text:`${code} 有 ${response.missing_dates.length} 个交易日缺少行情，图表仅展示已获取的数据。`})
+    }
+    const id = await this.cite({
+      code, source: response.source.source, title: `${code} · 日线`, as_of: latest.date,
+      text: `${latest.date} 收盘 ${latest.close} 元，共 ${points.length} 条日线。`, fetched_at: response.source.fetched_at,
+    })
+    await this.emit({ type: 'metric', label: `${code} 收盘价`, value: latest.close, unit: '元', evidence_ids: [id] })
+    await this.emit({ type: 'chart', title: `${code} · 历史行情`, code, points, evidence_ids: [id] })
+    this.observations.push(digest([code, latest]))
+    return { code, evidence_id: id, bars: points.slice(-30), source: response.source.source }
+  }
+
+  async announcements(code: string) {
+    const result = await this.data.query('disclosures', { code, data_mode: this.mode, as_of: this.asOf }, this.signal)
+    const items = result.items.filter(item => item.published_at <= this.asOf && /^https?:\/\//.test(item.url))
+    const candidates = this.seenDisclosures
+      ? items.filter(item => !this.seenDisclosures?.has(`${code}-${item.version}`)) : items
+    const batch = [...new Map(candidates.map(item => [item.version, item])).values()]
+    const results = []
+    for (const item of batch.slice(0, 8)) {
+      const id = await this.cite({ ...item, code, as_of: this.asOf, text: '已核对披露目录，尚未读取正文。' })
+      this.versions.push(`${code}-${item.version}`)
+      results.push({ ...item, evidence_id: id })
+    }
+    if (this.seenDisclosures && batch.length > results.length) {
+      await this.emit({type:'notice', text:`${code} 本次核对 ${results.length} 条新公告，另有 ${batch.length - results.length} 条留待下次检查。`})
+    }
+    this.observations.push(digest([code,items.map(item => item.version)]))
+    return results
+  }
+
+  async screen() {
+    const { candidates, excluded, provider, incomplete } = await this.data.query('selection', {
+      data_mode: this.mode, as_of: this.asOf, strategy: this.input.strategy || 'quality', codes:this.input.codes,
+    }, this.signal)
+    const rows = []
+    if (provider.as_of > this.asOf) throw problem(502,'研究快照超过请求日期')
+    if (incomplete) {
+      this.partial = true
+      await this.emit({type:'notice',text:'部分样本的日线或财报无法完整核验，筛选结果仅包含可核验的公司。'})
+    }
+    for (const candidate of candidates) {
+      if (this.input.codes.length && !this.input.codes.includes(candidate.code)) continue
+      if (candidate.evidence.some(item => item.as_of > this.asOf)) throw problem(502, '候选包含研究日之后的数据')
+      const id = await this.cite({
+        code: candidate.code, source: provider.source, title: `${candidate.name} · 筛选依据`,
+        as_of: provider.as_of, fetched_at: provider.fetched_at,
+        text: candidate.checks.map(item => `${item.label}：${item.reason}`).join(' ') + '\n' +
+          candidate.evidence.map(item => `${item.title} ${item.value}（${item.source} · ${item.as_of}）`).join('\n'),
+      })
+      const { price, change_pct, passed, concerns } = candidate
+      rows.push({ code: candidate.code, name: candidate.name, period: provider.as_of, values: { price, change_pct, passed, concerns }, evidence_ids: [id] })
+    }
+    await this.emit({ type: 'table', title: `候选 ${rows.length} 家 · 样本内排除 ${excluded.length} 家`, rows, columns: [
+      { key: 'price', label: '价格', unit: '元' }, { key: 'change_pct', label: '涨跌幅', unit: '%' },
+      { key: 'passed', label: '通过', unit: '项' }, { key: 'concerns', label: '关注', unit: '项' },
+    ] })
+    this.observations.push(digest(rows))
+    return rows
+  }
+
+  async query({ kind, code, codes, query, page = 1 }: FinanceQuery): Promise<unknown> {
+    this.signal.throwIfAborted()
+    if (kind === 'search') return this.data.query('search', { q: (query || code || '').slice(0, 40), data_mode: this.mode }, this.signal)
+    const key = kind === 'disclosure-page' ? `${kind}-${code}-${query}-${page}` :
+      kind === 'compare' ? `${kind}-${codes?.join(',')}` : `${kind}-${code || ''}`
+    if (this.calls.has(key)) return this.calls.get(key)
+    const invoke = async () => {
+      if (kind === 'screen') return this.screen()
+      if (kind === 'compare') {
+        if (!codes || codes.length < 2 || codes.length > 20 || new Set(codes).size !== codes.length ||
+          codes.some(item => !symbol.safeParse(item).success || (this.input.codes.length && !this.input.codes.includes(item)))) {
+          throw problem(422,'请选择本轮研究范围内的 2 至 20 家公司')
+        }
+        return this.financials(codes)
+      }
+      if (!code || !symbol.safeParse(code).success || (this.input.codes.length && !this.input.codes.includes(code))) {
+        throw problem(422, '请使用本次研究范围内的六位证券代码')
+      }
+      if (kind === 'financials') return this.financials([code])
+      if (kind === 'bars') return this.bars(code)
+      if (kind === 'disclosures') return this.announcements(code)
+      if (kind === 'disclosure-page') {
+        if (!query || !this.versions.includes(`${code}-${query}`)) throw problem(422,'请先查阅本次公告目录')
+        const item = await this.data.query(kind, {
+          code, data_mode:this.mode, as_of:this.asOf, version:query, page:String(page),
+        },this.signal)
+        if (item.version !== query || item.published_at > this.asOf || item.page !== page) throw problem(502,'原文超出研究范围')
+        const id = await this.cite({...item,as_of:this.asOf})
+        return {...item, evidence_id:id}
+      }
+      return {
+        financials: await this.query({ kind: 'financials', code }),
+        prices: await this.query({ kind: 'bars', code }),
+        disclosures: await this.query({ kind: 'disclosures', code }),
+      }
+    }
+    const result = invoke().catch(error => {
+      this.partial = true
+      this.calls.delete(key)
+      throw error
+    })
+    this.calls.set(key, result)
+    return result
+  }
+}
