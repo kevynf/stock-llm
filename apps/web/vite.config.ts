@@ -40,7 +40,7 @@ export default defineConfig({
     port: frontendPort,
     strictPort: true,
     proxy: {
-      '/api': apiTarget,
+      '/api': { target: apiTarget },
     },
     fs: {
       allow: ['.', '../../packages/contracts/src', '../../node_modules'],
