@@ -1,0 +1,24 @@
+{
+  "name": "stockllm",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "bootstrap": "pnpm install --frozen-lockfile",
+    "dev": "pnpm --filter stockllm-server dev",
+    "start": "node apps/server/dist/main.js",
+    "desktop": "pnpm --dir apps/desktop exec electrobun dev",
+    "desktop:check": "pnpm --dir apps/desktop exec tsc -p tsconfig.json",
+    "desktop:build": "pnpm --dir apps/desktop exec electrobun build --env=stable",
+    "version:check": "node scripts/version.mjs check",
+    "version:patch": "node scripts/version.mjs patch",
+    "version:minor": "node scripts/version.mjs minor",
+    "version:major": "node scripts/version.mjs major",
+    "check": "pnpm -r run lint",
+    "build:server": "pnpm --filter stockllm-server... run build",
+    "build": "pnpm -r run build"
+  }
+}

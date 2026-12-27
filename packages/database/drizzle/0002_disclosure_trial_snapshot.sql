@@ -1,0 +1,1 @@
+ALTER TABLE "app"."runs" ADD COLUMN "disclosure_snapshot" jsonb;

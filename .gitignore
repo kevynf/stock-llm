@@ -17,6 +17,7 @@ ENV/
 
 # Environment files
 .env
+.env.dev
 
 # Packaging/build artifacts
 build/
@@ -26,16 +27,6 @@ dist/
 *.egg
 MANIFEST
 pip-wheel-metadata/
-packaging/dist/
-packaging/build/
-src-tauri/binaries/
-src-tauri/target/
-src-tauri/gen/
-
-# Installer/build outputs
-StockLLM-Portable.zip
-StockLLM.msi
-build_scripts/Output/
 
 # IDE
 .vscode/
@@ -46,9 +37,6 @@ build_scripts/Output/
 # Local agent tooling
 .agents/
 skills-lock.json
-
-# Streamlit
-.streamlit/
 
 # Testing/coverage
 .coverage
@@ -73,14 +61,12 @@ user_data/
 # Frontend
 node_modules/
 .pnpm-store/
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
-frontend/*.tsbuildinfo
-frontend/vite.config.js
-frontend/vite.config.d.ts
-
-# Test artifacts
-backend/tests/.test-data/
-stockllm-diagnostics-*.zip
-
+.stockllm-state/
+.stockllm-dev/
+apps/desktop/.hutch/
+apps/desktop/.cottontail-tmp/
+apps/desktop/artifacts/
+apps/web/.vite/
+apps/web/*.tsbuildinfo
+apps/web/vite.config.js
+apps/web/vite.config.d.ts
