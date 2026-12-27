@@ -1,0 +1,4 @@
+akshare>=1.17
+baostock>=0.8.9
+pandas>=2.2,<4
+pypdf>=6,<7
