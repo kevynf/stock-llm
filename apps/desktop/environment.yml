@@ -1,0 +1,6 @@
+channels:
+  - conda-forge
+dependencies:
+  - postgresql=16
+  - pgvector=0.8
+  - python=3.12
