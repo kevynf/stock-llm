@@ -1,10 +1,42 @@
-import { existsSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, PATHS, Utils } from 'electrobun/main'
+import { app, PATHS } from 'electrobun/main'
 
 declare const __STOCKLLM_WORKSPACE__: string | null
 
 const host = '127.0.0.1'
+const workspace = join(PATHS.RESOURCES_FOLDER,'..','..','workspace')
+
+function prepareWorkspace() {
+  const data = join(workspace,'data')
+  const agent = join(workspace,'agent')
+  const state = join(workspace,'state')
+  if (existsSync(join(workspace,'pgdata','postmaster.pid'))) {
+    throw new Error('请先从托盘彻底退出旧版工作台，确认数据库停止后再升级。')
+  }
+  const moves = [
+    [join(state,'skills'),join(agent,'skills')],
+    [join(state,'pi'),join(agent,'pi')],
+    [join(state,'sessions'),join(data,'sessions')],
+    [join(state,'documents'),join(data,'documents')],
+    ...['database.env','postgres.log','pgdata'].map(name => [join(workspace,name),join(data,name)]),
+  ].filter(([from]) => existsSync(from))
+  if (moves.some(([,to]) => existsSync(to)) || (moves.length && existsSync(join(data,'pgdata')))) {
+    throw new Error('workspace 同时包含新旧数据，请分开保存后重试。')
+  }
+  try {
+    for (const dir of [data,agent]) {
+      mkdirSync(dir,{recursive:true})
+      accessSync(dir,constants.W_OK)
+    }
+    for (const [from,to] of moves) renameSync(from,to)
+    if (existsSync(state) && !readdirSync(state).length) rmdirSync(state)
+    mkdirSync(join(agent,'skills'),{recursive:true})
+  } catch {
+    throw new Error('无法整理 workspace，请检查目录权限及文件占用后重试。')
+  }
+  return data
+}
 const configuredUrl = process.env.STOCKLLM_APP_URL
 const configuredToken = process.env.STOCKLLM_APP_TOKEN?.trim()
 delete process.env.STOCKLLM_APP_TOKEN
@@ -56,12 +88,13 @@ async function launch(signal: AbortSignal): Promise<Connection> {
   const args = dev ? ['--import','tsx','--conditions=stockllm-dev','src/main.ts','--dev'] : ['dist/main.js']
   const token = crypto.randomUUID()
   if (!runtime || !existsSync(runtime) || !existsSync(join(cwd,dev ? 'src/main.ts' : 'dist/main.js'))) {
-    throw new Error(dev ? '缺少本地工作台依赖，请运行 pnpm bootstrap。' : '缺少工作台运行文件，请重新安装 StockLLM。')
+    throw new Error(dev ? '缺少本地工作台依赖，请运行 pnpm bootstrap。' : '缺少工作台运行文件，请完整解压 StockLLM。')
   }
+  const home = dev ? undefined : prepareWorkspace()
   const env = { ...process.env }
   for (const name of Object.keys(env)) {
     if (/^(NODE_OPTIONS|NODE_PATH|NODE_CHANNEL_FD|NODE_UNIQUE_ID|ELECTRON_RUN_AS_NODE|BUN_INSPECT)$/i.test(name) ||
-      (!dev && /^(?:DATABASE_URL|PG[A-Z]+|STOCKLLM_(?!MODEL|EMBEDDING_|PYTHON|DISABLE_KEYRING|(?:SEARCH_)?AKTOOLS_|LIVE_POOL_SIZE|CACHE_BUDGET_MB))/i.test(name))) delete env[name]
+      (!dev && /^(?:DATABASE_URL|PG[A-Z]+|STOCKLLM_(?!MODEL|EMBEDDING_|PYTHON|(?:SEARCH_)?AKTOOLS_|LIVE_POOL_SIZE|CACHE_BUDGET_MB))/i.test(name))) delete env[name]
   }
   const controller = AbortSignal.any([signal,AbortSignal.timeout(90000)])
   try {
@@ -73,7 +106,7 @@ async function launch(signal: AbortSignal): Promise<Connection> {
       managed = Bun.spawn([runtime,...args,'--desktop'],{
         cwd,windowsHide:true,stdin:'ignore',stdout:'ignore',stderr:'ignore',serialization:'json',
         env:{ ...env, STOCKLLM_APP_TOKEN:token, STOCKLLM_HOST:host,
-          ...(!dev && { NODE_ENV:'production', STOCKLLM_HOME:join(Utils.paths.userData,'workspace'),
+          ...(!dev && { NODE_ENV:'production', STOCKLLM_HOME:home,
             STOCKLLM_PYTHON:env.STOCKLLM_PYTHON || join(root,'python.exe') }) },
         ipc(message) {
           if (!message || typeof message !== 'object') return
@@ -88,7 +121,7 @@ async function launch(signal: AbortSignal): Promise<Connection> {
         onExit(child) {
           finish()
           if (managed === child) { managed = undefined; current = undefined }
-          reject(new Error('本地服务已退出，请检查安装和数据目录后重试。'))
+          reject(new Error('本地服务已退出，请检查程序和数据目录后重试。'))
         },
       })
     })

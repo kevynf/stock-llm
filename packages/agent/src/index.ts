@@ -10,7 +10,7 @@ import type { AgentOptions, AgentResult } from './agent-contract.js'
 import { mcpExtensions } from './mcp.js'
 import { modelFailure, resolveModel } from './models.js'
 import { research, researchPrompt } from './research.js'
-import { AgentError, sessionFile, stateDir } from './resources.js'
+import { AgentError, agentDir, sessionFile } from './resources.js'
 
 export type { AgentApi, AgentOptions, AgentResult } from './agent-contract.js'
 export { planWidgets, testModel } from './models.js'
@@ -247,7 +247,7 @@ async function execute(options: AgentOptions, file: string): Promise<AgentResult
     })
   }
 
-  const cwd = path.join(stateDir(), 'pi')
+  const cwd = path.join(agentDir(), 'pi')
   await mkdir(cwd, { recursive: true, mode: 0o700 })
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
   const settingsManager = SettingsManager.inMemory({

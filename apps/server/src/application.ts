@@ -11,7 +11,7 @@ import { problem } from './support.js'
 import { routes } from './routes.js'
 import { startWorker } from './research/worker.js'
 
-export async function startApplication(host: string, port: number, root: string, development: boolean) {
+export async function startApplication(host: string, port: number, root: string, development: boolean, desktop = false) {
   const token = process.env.STOCKLLM_APP_TOKEN?.trim()
   const local = ['127.0.0.1','localhost','::1']
   const {version} = JSON.parse(await readFile(resolve(root,'package.json'),'utf8'))
@@ -25,6 +25,7 @@ export async function startApplication(host: string, port: number, root: string,
   await pool.query('SELECT disclosure_snapshot FROM app.runs, app.document_chunks LIMIT 0')
 
   const app = Fastify({ bodyLimit:12 * 1024 * 1024, requestTimeout: 130000, logger:false,
+    forceCloseConnections:desktop ? true : undefined,
     pluginTimeout:development ? 45000 : 10000 })
   await app.register(cors, {origin:[...origins], methods:['GET','POST','PATCH','DELETE','PUT','OPTIONS']})
   app.addHook('onRequest', async (request,reply) => {

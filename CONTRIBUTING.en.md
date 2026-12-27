@@ -1,80 +1,56 @@
-# Contributing to StockLLM
+# Contributing
 
-[简体中文](CONTRIBUTING.md) | [English](CONTRIBUTING.en.md)
+[简体中文](CONTRIBUTING.md) | **English**
 
-Changes should preserve source provenance, data freshness, historical time boundaries, model restrictions, and local storage behavior.
+[Run the workbench locally](docs/deployment.en.md#run-from-source). Discuss new data sources or changes to research methodology in an issue first.
 
-## Before You Start
+## Repository layout
 
-- Search existing issues before opening a new one.
-- Use an issue to discuss broad product changes, new providers, schema changes, or changes to research semantics before implementing them.
-- Never include API keys, credential-store contents, private research history, or diagnostic exports in issues, logs, fixtures, or screenshots.
-- Keep pull requests focused. Separate unrelated refactors from behavioral changes.
+- [apps](apps/) contains the web UI, server and Windows client.
+- [packages](packages/) contains shared contracts, agent, market data, database and knowledge modules.
+- [plugins/python](plugins/python/) wraps third-party SDKs. [skills](skills/) contains research methods.
 
-## Development Setup
+## Submit changes
 
-Requirements are Python 3.12+, Node.js 20+, and pnpm 9+. On Windows PowerShell:
+1. Keep each PR focused. Describe the impact and verification. Include screenshots for UI changes and migration steps for data changes.
+2. Update both language versions of the docs. Record user-visible changes under [Unreleased](CHANGELOG.en.md#unreleased) in both changelogs.
+3. Run `pnpm check` and `pnpm build`. For desktop changes, also run the [desktop checks](#desktop-development-and-packaging).
+4. Review the diff and new files for credentials and private data. Use Conventional Commits.
 
-```powershell
-git clone https://github.com/kevynf/stock-llm.git
-cd stock-llm
-.\scripts\bootstrap.ps1
+## Desktop development and packaging
+
+Run `pnpm desktop` to open the development client. Before the first check, run `pnpm --dir apps/desktop exec electrobun sync` to prepare the SDK, then `pnpm desktop:check`.
+
+To reproduce the build in a clean Windows x64 workspace, run `pnpm bootstrap` and install micromamba, uv, CMake and MSVC.
+
+```sh
+pnpm build
+pnpm --filter stockllm-server deploy --prod --frozen-lockfile --ignore-scripts --node-linker=hoisted apps/desktop/dist/server
+micromamba create --yes -p apps/desktop/dist/runtime -f apps/desktop/environment.yml
+uv pip install --python apps/desktop/dist/runtime/python.exe --target apps/desktop/dist/sdk --no-build -r plugins/python/requirements.txt
+pnpm desktop:build
+cmake -S apps/desktop/launcher -B apps/desktop/build/launcher -A x64
+cmake --build apps/desktop/build/launcher --config Release
 ```
 
-Run the backend and frontend in separate terminals:
+[GitHub Actions](.github/workflows/ci.yml) packages the root launcher and app files as `StockLLM-<version>-win-x64-portable.zip`, then verifies the plugins and directory layout before publication.
 
-```powershell
-.\scripts\dev-backend.ps1
-.\scripts\dev-frontend.ps1
-```
+## Releases
 
-The application is served at <http://127.0.0.1:5173>; the OpenAPI UI is at <http://127.0.0.1:8768/docs>.
+Run `pnpm version:check` first. Pushing a new version tag triggers the build and release.
 
-## Engineering Rules
+### Development preview
 
-- Keep eligibility, research checks, and rankings in the backend engine. The frontend renders API state and must not reimplement research logic.
-- Preserve provider-level source, effective date, fetch time, and freshness metadata. Do not infer provenance from field names or values.
-- Historical research must not consume information published after the requested date.
-- Treat provider text and model output as untrusted. Model-selected stocks and evidence IDs must remain inside server-owned allow-lists.
-- Demo fixtures require `STOCKLLM_ENABLE_DEMO=1` and must never become a production fallback.
-- Store secrets through the system credential store. Do not write credentials to SQLite, logs, fixtures, or committed environment files.
-- Use official shadcn/ui components and follow the [design system](docs/design-system.en.md) for shared UI behavior.
-- Declare the project version only in `pyproject.toml`. Other manifests must not carry a `version` field; read it at build or runtime instead.
+Keep the root version unchanged and fill in `[Unreleased]` in both changelogs. Push a next-minor preview tag such as `v0.4.0-dev.1` on the development commit. Increment the final number for each new preview.
 
-## Changelog
+To edit only the notes for an existing preview, select **Run workflow** in CI, choose `main`, enter the `preview` tag and enable `notes_only`. The tag must point to the same commit as main. Leaving the option off rebuilds and replaces the attachment.
 
-`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/). It is the only stored copy of release notes: GitHub Releases, readers of the repository, and the in-app "versions and updates" panel all read it.
+### Stable release
 
-- Heading format is fixed as `## [x.y.z] - YYYY-MM-DD`; `## [Unreleased]` holds work that has not shipped yet.
-- Group entries under `### 新增`, `### 变更`, and `### 修复` (Added, Changed, Fixed).
-- Write each entry on a single line. The parser does not fold continuation lines.
-- Record only what users can observe. Internal refactors, dependency bumps, and test changes stay out of the changelog.
-- To release, add a section below `[Unreleased]` and update the version in `pyproject.toml`.
+1. Preview with `pnpm version:minor --dry-run`. Use `pnpm version:patch` or `pnpm version:major` for other release types.
+2. Omit `--dry-run` to apply the change. Commit the root `package.json` and both changelogs together.
+3. After merging to main, push the matching tag, such as `v0.4.0`, on the release commit.
 
-`backend/tests/test_changelog.py` validates heading format, ordering, duplicate versions, single-line entries, and that the current version has a section. A malformed changelog fails the tests instead of rendering as an empty panel.
+## License
 
-## Tests
-
-Run the complete check before submitting a pull request:
-
-```powershell
-.\scripts\check.ps1
-```
-
-This runs the backend test suite and the frontend TypeScript production build. Tests must be deterministic and must not depend on live market-data or model services.
-
-Add focused tests for behavior changes, especially provider normalization, historical cutoffs, evidence validation, database transactions, and API contracts. For UI changes, verify the affected workflow at the supported 1280×720 desktop baseline and check the browser console.
-
-## Pull Requests
-
-A pull request should include:
-
-- a concise description of the user-visible or architectural change;
-- the reason for the change and any trust-boundary implications;
-- tests run and their results;
-- screenshots for visible UI changes;
-- migration or compatibility notes when stored data or API contracts change.
-
-Do not commit generated installers, local databases, caches, real diagnostics, or credentials. Keep documentation in English and Simplified Chinese synchronized when a change affects both versions.
-
-By contributing, you agree that your contribution is licensed under the repository's [MIT License](LICENSE).
+Contributions are licensed under [MIT](LICENSE).

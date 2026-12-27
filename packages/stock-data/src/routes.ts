@@ -38,7 +38,7 @@ export function nativeRoutes(options:Options):DataRoutes {
       const sdk = await options.installed?.(signal) ?? {akshare:false,baostock:false,pypdf:false}
       const status = (id:string,provider:string,name:string,ready:boolean) => ({
         id,provider,name,status:ready ? 'available' : 'disabled',
-        message:ready ? '已配置，实际可用性以查询结果为准' : '需要数据插件。可安装 Windows 客户端或配置 STOCKLLM_PYTHON。',
+        message:ready ? '已配置，实际可用性以查询结果为准' : '需要数据插件。可使用 Windows 便携版或配置 STOCKLLM_PYTHON。',
       })
       return [status('spot',adapter,'证券目录与行情',!!options.akTools || sdk.akshare),
         status('disclosures',adapter,'巨潮公告目录',!!options.akTools || sdk.akshare),

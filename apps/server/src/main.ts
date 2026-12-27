@@ -11,7 +11,7 @@ const desktop = managed && !development
 const config = loadLocalConfig(root,desktop)
 const host = desktop ? '127.0.0.1' : process.env.STOCKLLM_HOST || '127.0.0.1'
 const port = desktop ? 0 : Number(process.env.STOCKLLM_PORT || 8768)
-const state = desktop ? resolve(config.home,'state') : resolve(process.env.STOCKLLM_STATE_DIR || resolve(config.home,'state'))
+const state = desktop ? config.home : resolve(process.env.STOCKLLM_STATE_DIR || resolve(config.home,'state'))
 let stopDatabase: (() => void) | void
 let service: Awaited<ReturnType<typeof import('./application.js').startApplication>> | undefined
 let closing = false
@@ -44,12 +44,13 @@ async function start() {
     throw new Error(desktop ? '缺少工作台资源，请重新安装 StockLLM。' : '网页尚未构建，请运行 pnpm build 或使用 pnpm dev。')
   }
   process.env.STOCKLLM_STATE_DIR = state
+  if (desktop) process.env.STOCKLLM_AGENT_DIR = resolve(state,'..','agent')
   process.env.STOCKLLM_SKILLS_DIR = resolve(process.env.STOCKLLM_SKILLS_DIR || resolve(root,'skills'))
   await mkdir(state,{recursive:true,mode:0o700})
   stopDatabase = await openDatabase(config)
   if (managed && !process.connected) return shutdown()
   const { startApplication } = await import('./application.js')
-  service = await startApplication(host,port,root,development)
+  service = await startApplication(host,port,root,development,desktop)
   if (managed && !process.connected) return shutdown()
   process.once('SIGTERM',shutdown)
   process.once('SIGINT',shutdown)

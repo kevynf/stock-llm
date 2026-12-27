@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(StockLLM LANGUAGES C RC)
+add_executable(StockLLM WIN32 main.c icon.rc)
+target_link_libraries(StockLLM PRIVATE pathcch)
+set_property(TARGET StockLLM PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)

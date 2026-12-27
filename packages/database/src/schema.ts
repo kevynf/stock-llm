@@ -75,7 +75,7 @@ export const events = app.table('run_events', {
 
 export const preferences = app.table('preferences', {
   id: text('id').primaryKey(),
-  config: jsonb('config').$type<Omit<Preferences,'key_configured' | 'embedding_configured'>>().notNull(),
+  config: jsonb('config').$type<Omit<Preferences,'key_configured' | 'key_source' | 'embedding_configured'>>().notNull(),
 })
 
 export const watchlist = app.table('watchlist', {

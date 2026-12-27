@@ -2,7 +2,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { request } from '@/api'
 import type { Preferences } from '@stockllm/contracts'
 
-export type PreferenceInput = Omit<Preferences, 'key_configured' | 'embedding_configured'> & { api_key?: string }
+export type PreferenceInput = Omit<Preferences, 'key_configured' | 'key_source' | 'embedding_configured'> & {
+  api_key?: string
+  key_action?: 'memory' | 'file' | 'clear'
+}
 
 export function validEndpoint(address: string) {
   try {

@@ -1,0 +1,123 @@
+# 安装与部署
+
+**简体中文** | [English](deployment.en.md)
+
+[Windows 客户端](#windows-客户端) | [本地运行](#本地运行) | [Docker Compose 部署](#docker-compose-部署) | [服务配置](#服务配置)
+
+## Windows 客户端
+
+### 首次启动
+
+1. 从 [Releases](https://github.com/kevynf/stock-llm/releases) 下载 Windows x64 便携版，完整解压到可写的本地目录。
+2. 以普通用户运行 `StockLLM\StockLLM.exe`。首次启动会创建独立的 `workspace`。
+3. 打开[使用指南](usage.md)开始研究。关闭窗口后，工作台默认留在托盘继续执行计划。
+
+### 工作区与退出
+
+| 目录 | 内容 |
+| --- | --- |
+| `app/` | 程序、运行时和内置插件 |
+| `workspace/agent/` | 个人 Skills、Pi 工作目录和选择记住的模型密钥 |
+| `workspace/data/` | 数据库、会话和文档 |
+
+请勿分享 `workspace`。它包含私人资料和凭据。要停止本机服务和数据库，请在托盘选择「彻底退出」。通过 `STOCKLLM_APP_URL` 连接的外部服务自行管理数据。
+
+## 本地运行
+
+准备 Node.js 26 和 pnpm 12.21。在仓库根目录运行 `pnpm bootstrap`，然后选择一种数据库配置。
+
+### 项目内数据库
+
+首次运行用 micromamba 安装 PostgreSQL 16 和 pgvector。已有 `.stockllm-dev/pg` 时可跳过。也可以用 `STOCKLLM_DEV_PG_BIN` 指定已有工具的二进制目录。
+
+```sh
+micromamba create -p .stockllm-dev/pg -c conda-forge postgresql=16 pgvector
+```
+
+### 外部数据库
+
+在 `.env.dev` 设置 `DATABASE_URL` 和 `STOCKLLM_MARKET_DATABASE_URL`。需要创建或更新数据库表时，临时添加同库的 `STOCKLLM_ADMIN_DATABASE_URL`，依次运行 `pnpm build` 和 `node --env-file=.env.dev packages/database/dist/setup.js`，完成后移除管理员凭据。
+
+### 数据插件
+
+财报可直接查询。需要行情、公告、交易日历或 PDF 时，启动前用 uv 安装插件。
+
+```sh
+uv venv --python 3.12
+uv pip install -r plugins/python/requirements.txt
+```
+
+### 启动与停止
+
+运行 `pnpm dev`，打开[工作台](http://127.0.0.1:8768)。按 Ctrl+C 停止。启动异常时检查[健康接口](http://127.0.0.1:8768/api/v1/health)和 `.stockllm-dev/postgres.log`。
+
+保留 `.env.dev` 和 `.stockllm-dev`。工作台和项目内数据库的默认端口分别为 8768 和 55432，可用 `STOCKLLM_PORT` 和 `STOCKLLM_DEV_DB_PORT` 修改。
+
+## Docker Compose 部署
+
+在仓库根目录使用 Compose v2。默认仅监听 `127.0.0.1:8768`。如设置 `STOCKLLM_APP_TOKEN`，客户端须提供 `X-StockLLM-Token`，浏览器不会自动获得令牌。
+
+### 准备凭据
+
+在 `$HOME/stockllm-compose.env` 为每项填写不同的 64 位随机十六进制密码。限制文件访问权限。已有数据卷请沿用原凭据。
+
+```dotenv
+STOCKLLM_ADMIN_DB_PASSWORD=
+STOCKLLM_APP_DB_PASSWORD=
+STOCKLLM_MARKET_DB_PASSWORD=
+```
+
+需要数据插件时，在同一文件添加 `STOCKLLM_WITH_PYTHON_SDK=1` 后重新构建。
+
+### 启动与停止
+
+```sh
+docker compose --env-file "$HOME/stockllm-compose.env" config --quiet
+docker compose --env-file "$HOME/stockllm-compose.env" up -d --build
+docker compose --env-file "$HOME/stockllm-compose.env" ps -a
+```
+
+`setup` 完成初始化后正常退出。打开[工作台](http://127.0.0.1:8768)。
+
+停止时请保留数据卷。不要加 `-v`，它会删除数据库和文档卷。
+
+```sh
+docker compose --env-file "$HOME/stockllm-compose.env" down
+```
+
+### 容器开发
+
+按相同格式准备独立的 `.env.dev`。需要调试时在 `up` 前添加 `-f compose.debug.yaml`。
+
+```sh
+docker compose -p stockllm-dev --env-file .env.dev -f compose.yaml -f compose.dev.yaml up --build
+```
+
+## 服务配置
+
+### 模型与检索
+
+设置页输入的密钥默认只在本次运行有效。「记住密钥」会按服务地址明文保存到便携版的 `workspace/agent/auth.json` 或源码版状态目录的 `auth.json`。
+
+| 用途 | 环境变量 |
+| --- | --- |
+| 本机 DeepSeek | `DEEPSEEK_API_KEY` |
+| 容器模型 | `STOCKLLM_MODEL_BASE_URL`、`STOCKLLM_MODEL`、`STOCKLLM_MODEL_API_KEY` |
+| 向量检索 | `STOCKLLM_EMBEDDING_BASE_URL`、`STOCKLLM_EMBEDDING_MODEL`、`STOCKLLM_EMBEDDING_API_KEY`，可选 `STOCKLLM_EMBEDDING_VERSION` |
+
+文档向量化需单独授权。仅在允许发送查询文本时设置 `STOCKLLM_EMBEDDING_ALLOW_QUERY=true`。
+
+### 数据来源
+
+| 功能 | 配置 |
+| --- | --- |
+| 财报 | 直连东方财富 |
+| 搜索与公告 | AKShare 或 `STOCKLLM_AKTOOLS_URL`，可选 `STOCKLLM_AKTOOLS_TOKEN`。仅搜索使用 `STOCKLLM_SEARCH_AKTOOLS_URL` 和 `STOCKLLM_SEARCH_AKTOOLS_TOKEN` |
+| 日线、交易日历、PDF | BaoStock 和 pypdf。`STOCKLLM_PYTHON` 可指定解释器绝对路径或 `off` |
+| 筛选与缓存 | `STOCKLLM_LIVE_POOL_SIZE` 默认 24 家，上限 50 家，最多展示 20 家。`STOCKLLM_CACHE_BUDGET_MB` 默认 512 MiB |
+
+### MCP
+
+绑定金融数据的工具须返回 `data_mode=live`、`truncated=false` 和符合[数据契约](../packages/stock-data/src/contracts.ts)的 `data`。
+
+本机 stdio 使用 `STOCKLLM_MCP_STDIO`，以服务名为 JSON 键，值包含绝对路径 `command`、参数数组 `args` 和工具名数组 `tools`。界面地址填 `http://localhost/stdio/服务名`。只配置可信程序。

@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -32,6 +34,7 @@ const config = z.object({
   model: z.string().trim().min(1).max(200).regex(/^\S+$/),
   base_url: url.transform(value => new URL(value).href.replace(/\/+$/, '')),
   api_key: z.string().trim().min(1).max(2048).optional(),
+  key_action: z.enum(['memory','file','clear']).optional(),
   mcp: z.array(mcpServer).max(12).refine(servers => {
     const enabled = servers.filter(server => server.enabled)
     const bound = enabled.flatMap(server => Object.keys(server.market ?? {}))
@@ -112,41 +115,74 @@ const defaults = {
   use_knowledge: false,
 }
 
-async function entry(address: string) {
-  if (process.env.STOCKLLM_DISABLE_KEYRING === '1') throw problem(409, '当前环境禁用了系统密钥库，请通过环境变量设置模型密钥')
-  const { AsyncEntry } = await import('@napi-rs/keyring')
-  return new AsyncEntry('StockLLM', createHash('sha256').update(address).digest('hex'))
+const temporaryKeys = new Map<string,string>()
+const credentials = z.record(z.string(),z.string().min(1).max(2048))
+
+function authPath() {
+  return join(process.env.STOCKLLM_AGENT_DIR || process.env.STOCKLLM_STATE_DIR!, 'auth.json')
 }
 
-export async function apiKey(address: string) {
+function savedKeys() {
+  const file = authPath()
+  try {
+    const stat = lstatSync(file)
+    if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error()
+    return credentials.parse(JSON.parse(readFileSync(file,'utf8')))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw problem(409,'无法读取 auth.json，请检查文件格式和访问权限。')
+  }
+}
+
+function environmentKey(address: string) {
   if (address === defaults.base_url.replace(/\/+$/, '') && process.env.STOCKLLM_MODEL_API_KEY) {
     return process.env.STOCKLLM_MODEL_API_KEY
   }
   if (/^https:\/\/api\.deepseek\.com(?:\/v1)?$/.test(address) && process.env.DEEPSEEK_API_KEY) {
     return process.env.DEEPSEEK_API_KEY
   }
-  try {
-    return await (await entry(address)).getPassword() || ''
-  } catch {
-    return ''
+  return ''
+}
+
+export async function apiKey(address: string) {
+  return environmentKey(address) || temporaryKeys.get(address) || savedKeys()[address] || ''
+}
+
+function updateKey(address: string, key: string | undefined, action: 'memory' | 'file' | 'clear') {
+  if (environmentKey(address)) throw problem(409,'此地址的密钥由环境变量管理，请修改对应环境变量。')
+  if (action !== 'clear' && !key) throw problem(422,'请输入模型密钥。')
+  const keys = savedKeys()
+  if (action === 'file' || keys[address]) {
+    const file = authPath()
+    const temp = file + '.' + randomUUID() + '.tmp'
+    if (action === 'file' && key) keys[address] = key
+    else delete keys[address]
+    try {
+      if (Object.keys(keys).length) {
+        mkdirSync(dirname(file),{recursive:true,mode:0o700})
+        writeFileSync(temp,JSON.stringify(keys,null,2),{flag:'wx',mode:0o600})
+        renameSync(temp,file)
+      } else rmSync(file,{force:true})
+    } catch {
+      rmSync(temp,{force:true})
+      throw problem(409,'无法更新 auth.json，请检查目录权限。')
+    }
   }
+  if (action === 'memory' && key) temporaryKeys.set(address,key)
+  else temporaryKeys.delete(address)
 }
 
 export async function getPreferences(): Promise<Preferences> {
   const [row] = await database.select().from(preferences).where(eq(preferences.id, 'personal'))
   const saved = row?.config ?? config.parse(defaults)
-  return { ...saved, key_configured: Boolean(await apiKey(saved.base_url)), embedding_configured: embeddingConfigured() }
+  const address = saved.base_url
+  const source = environmentKey(address) ? 'environment' : temporaryKeys.has(address) ? 'memory' : savedKeys()[address] ? 'file' : undefined
+  return { ...saved, key_configured: Boolean(source), key_source:source, embedding_configured: embeddingConfigured() }
 }
 
 export async function savePreferences(body: unknown) {
-  const { api_key, ...values } = config.parse(body)
-  if (api_key) {
-    try {
-      await (await entry(values.base_url)).setPassword(api_key)
-    } catch {
-      throw problem(409, '无法写入系统密钥库。无桌面服务请配置 STOCKLLM_MODEL_API_KEY')
-    }
-  }
+  const { api_key, key_action, ...values } = config.parse(body)
+  if (api_key || key_action) updateKey(values.base_url,api_key,key_action ?? 'memory')
   await database.insert(preferences).values({ id: 'personal', config: values })
     .onConflictDoUpdate({ target: preferences.id, set: { config: values } })
   return getPreferences()

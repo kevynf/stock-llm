@@ -14,7 +14,6 @@
   "dependencies": {
     "@fastify/cors": "^11.1.0",
     "@fastify/static": "^9.0.0",
-    "@napi-rs/keyring": "^2.1.2",
     "@stockllm/agent": "workspace:*",
     "@stockllm/contracts": "workspace:*",
     "@stockllm/database": "workspace:*",

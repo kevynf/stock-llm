@@ -24,6 +24,7 @@ export interface Preferences {
   model: string
   base_url: string
   key_configured: boolean
+  key_source?: 'environment' | 'memory' | 'file'
   mcp: McpServer[]
   use_memory: boolean
   use_knowledge: boolean

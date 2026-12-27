@@ -1,81 +1,56 @@
-# 参与 StockLLM 贡献
+# 参与贡献
 
-[简体中文](CONTRIBUTING.md) | [English](CONTRIBUTING.en.md)
+**简体中文** | [English](CONTRIBUTING.en.md)
 
-改动需要保持来源记录、数据新鲜度、历史时间边界、模型限制和本地存储行为。
+先按[本地运行](docs/deployment.md#本地运行)启动工作台。新增数据源或变更研究口径前，请先在 Issue 中说明需求。
 
-## 开始之前
+## 代码结构
 
-- 新建 Issue 前先搜索已有问题。
-- 大范围产品改动、新 Provider、数据结构变化或研究语义变化，请先通过 Issue 讨论再实现。
-- 不要在 Issue、日志、测试数据或截图中包含 API 密钥、系统密钥库内容、私人研究历史或诊断导出。
-- Pull Request 应保持聚焦；无关重构与行为变化请拆开提交。
+- [apps](apps/) 包含网页、服务端和 Windows 客户端。
+- [packages](packages/) 包含共享契约、Agent、金融数据、数据库和知识库。
+- [plugins/python](plugins/python/) 封装第三方 SDK，[skills](skills/) 存放研究方法。
 
-## 开发环境
+## 提交改动
 
-环境要求为 Python 3.12+、Node.js 20+ 和 pnpm 9+。在 Windows PowerShell 中运行：
+1. 每个 PR 聚焦一个问题，说明影响和验证结果。界面变更附截图，数据变更说明迁移方式。
+2. 同步更新中英文文档。用户可见变更写入两份更新日志的 [Unreleased](CHANGELOG.md#unreleased)。
+3. 运行 `pnpm check` 和 `pnpm build`。涉及桌面端时，另做[桌面检查](#桌面开发与打包)。
+4. 检查差异和新增文件，移除凭据与私人资料。提交信息遵循 Conventional Commits。
 
-```powershell
-git clone https://github.com/kevynf/stock-llm.git
-cd stock-llm
-.\scripts\bootstrap.ps1
+## 桌面开发与打包
+
+运行 `pnpm desktop` 打开开发客户端。首次检查前运行 `pnpm --dir apps/desktop exec electrobun sync` 准备 SDK，再运行 `pnpm desktop:check`。
+
+在干净的 Windows x64 工作区复现构建时，先运行 `pnpm bootstrap`，并准备 micromamba、uv、CMake 和 MSVC。
+
+```sh
+pnpm build
+pnpm --filter stockllm-server deploy --prod --frozen-lockfile --ignore-scripts --node-linker=hoisted apps/desktop/dist/server
+micromamba create --yes -p apps/desktop/dist/runtime -f apps/desktop/environment.yml
+uv pip install --python apps/desktop/dist/runtime/python.exe --target apps/desktop/dist/sdk --no-build -r plugins/python/requirements.txt
+pnpm desktop:build
+cmake -S apps/desktop/launcher -B apps/desktop/build/launcher -A x64
+cmake --build apps/desktop/build/launcher --config Release
 ```
 
-在两个终端分别运行后端和前端：
+[GitHub Actions](.github/workflows/ci.yml) 将根目录启动器和应用文件打成 `StockLLM-<版本>-win-x64-portable.zip`，校验插件和目录后发布。
 
-```powershell
-.\scripts\dev-backend.ps1
-.\scripts\dev-frontend.ps1
-```
+## 发布
 
-应用地址为 <http://127.0.0.1:5173>，OpenAPI 页面位于 <http://127.0.0.1:8768/docs>。
+先运行 `pnpm version:check`。推送新版本标签会触发构建和发布。
 
-## 工程约束
+### 开发预览版
 
-- 准入、研究检查和排序逻辑保留在后端引擎中。前端只渲染 API 状态，不得重新实现研究规则。
-- 保留 Provider 级来源、有效日期、抓取时间和新鲜度元数据，不根据字段名或数值推断来源。
-- 历史研究不得使用请求日期之后才发布的信息。
-- Provider 文本和模型输出均视为不可信输入。模型选择的股票与证据 ID 必须位于服务端白名单中。
-- 示例快照必须显式设置 `STOCKLLM_ENABLE_DEMO=1` 才能使用，且不得成为生产环境回退。
-- 密钥通过系统密钥库保存，不得写入 SQLite、日志、测试数据或已提交的环境文件。
-- 共享界面使用 shadcn/ui 官方组件，并遵守[界面设计系统](docs/design-system.md)。
-- 项目版本号只在 `pyproject.toml` 中声明。其他清单文件不得写入 `version` 字段；需要版本时在构建或运行时读取。
+保持根版本号不变，确保两份更新日志的 `[Unreleased]` 非空。在开发提交上推送下一功能版本的预览标签，如 `v0.4.0-dev.1`，后续递增末尾序号。
 
-## 更新日志
+只更新现有预览版的说明时，在 CI 的 **Run workflow** 中选择 `main`，填写 `preview` 并勾选 `notes_only`。标签必须与主线指向同一提交。未勾选时会重新构建并替换附件。
 
-`CHANGELOG.md` 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。它是发行说明的唯一存储位置：GitHub Releases、开发者阅读的文档和应用内的「版本与更新」面板都取自同一份文件。
+### 正式版
 
-- 标题格式固定为 `## [x.y.z] - YYYY-MM-DD`，`## [Unreleased]` 用于记录尚未发布的改动。
-- 分组使用 `### 新增`、`### 变更`、`### 修复`。
-- 每条记录写成一行，不要在中间人为换行；解析器不处理续行。
-- 只写用户能感知的变化。内部重构、依赖升级和测试调整不进入更新日志。
-- 发布新版本时在 `[Unreleased]` 下方新增小节，并同步修改 `pyproject.toml` 的版本号。
+1. 运行 `pnpm version:minor --dry-run` 预览。补丁或主版本改用 `pnpm version:patch` 或 `pnpm version:major`。
+2. 去掉 `--dry-run` 执行升版，将根目录的 `package.json` 和两份日志一起提交。
+3. 合入主线后，在发布提交上推送对应标签，如 `v0.4.0`。
 
-`backend/tests/test_changelog.py` 会校验标题格式、版本顺序、重复版本、单行条目以及当前版本是否有对应小节。格式错误会让测试失败，而不是让应用内的面板变成空白。
+## 许可证
 
-
-## 测试
-
-提交 Pull Request 前运行完整检查：
-
-```powershell
-.\scripts\check.ps1
-```
-
-该命令会运行后端测试和前端 TypeScript 生产构建。自动化测试必须可重复，不能依赖实时行情或模型服务。
-
-行为变化应增加聚焦测试，尤其是 Provider 归一化、历史截断、证据校验、数据库事务和 API 契约。界面变化应在项目支持的 `1280×720` 桌面基线下核验相关流程，并检查浏览器控制台。
-
-## Pull Request 要求
-
-Pull Request 应包括：
-
-- 简洁说明用户可见或架构层面的变化；
-- 说明改动原因及其对信任边界的影响；
-- 列出已运行的测试和结果；
-- 可见界面变化附带截图；
-- 存储数据或 API 契约变化附带迁移与兼容性说明。
-
-不要提交生成的安装包、本地数据库、缓存、真实诊断或密钥。改动同时影响中英文文档时，应保持两个版本同步。
-
-提交贡献即表示你同意该贡献按照仓库的 [MIT License](LICENSE) 授权。
+贡献适用 [MIT 许可证](LICENSE)。

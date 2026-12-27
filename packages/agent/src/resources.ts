@@ -10,10 +10,14 @@ export class AgentError extends Error {
   }
 }
 
-export function stateDir() {
+function stateDir() {
   const root = process.env.STOCKLLM_STATE_DIR
   if (!root || !path.isAbsolute(root)) throw new AgentError('请配置应用数据目录。', 500)
   return root
+}
+
+export function agentDir() {
+  return process.env.STOCKLLM_AGENT_DIR || stateDir()
 }
 
 export function sessionFile(key: string) {
@@ -55,7 +59,7 @@ function parseSkill(content: string) {
 }
 
 function skillDirs() {
-  return [path.resolve(process.env.STOCKLLM_SKILLS_DIR || '../skills'), path.join(stateDir(), 'skills')]
+  return [path.resolve(process.env.STOCKLLM_SKILLS_DIR || '../skills'), path.join(agentDir(), 'skills')]
 }
 
 async function readSkill(root: string, id: string) {

@@ -7,6 +7,7 @@ import { ConfirmAction, ContextFields, RequestError } from '@/components/managem
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -16,6 +17,8 @@ import { useSavePreferences, validEndpoint, type PreferenceInput } from './prefe
 export function ModelSettings({ saved }: { saved: Preferences }) {
   const [draft, setDraft] = useState<Partial<PreferenceInput>>({})
   const [key, setKey] = useState('')
+  const [remember, setRemember] = useState(false)
+  const [clear, setClear] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const model = draft.model ?? saved.model
   const address = draft.base_url ?? saved.base_url
@@ -24,14 +27,21 @@ export function ModelSettings({ saved }: { saved: Preferences }) {
   const memory = draft.use_memory ?? saved.use_memory ?? false
   const knowledge = draft.use_knowledge ?? saved.use_knowledge ?? false
   const newAddress = address.trim() !== saved.base_url
-  const dirty = newAddress || model.trim() !== saved.model || Boolean(key.trim()) || memory !== saved.use_memory || knowledge !== saved.use_knowledge
+  const source = newAddress ? undefined : saved.key_source
+  const dirty = newAddress || clear || model.trim() !== saved.model || Boolean(key.trim()) || memory !== saved.use_memory || knowledge !== saved.use_knowledge
+  function resetKey() {
+    setKey('')
+    setRemember(false)
+    setClear(false)
+  }
   const test = useMutation({
     mutationFn: () => request<{ message: string }>('/api/v1/preferences/test', { method: 'POST', body: '{}' }, 60_000),
   })
   const save = useSavePreferences(saved, {
     model: model.trim(), base_url: address.trim(), api_key: key.trim() || undefined, use_memory: memory, use_knowledge: knowledge,
+    key_action: clear ? 'clear' : key.trim() ? remember ? 'file' : 'memory' : undefined,
   }, () => {
-    setKey('')
+    resetKey()
     setDraft({})
     setConfirming(false)
     test.reset()
@@ -62,16 +72,25 @@ export function ModelSettings({ saved }: { saved: Preferences }) {
               <Field data-invalid={invalidAddress}>
                 <FieldLabel htmlFor="pi-base-url">API 地址</FieldLabel>
                 <Input id="pi-base-url" type="url" required value={address} spellCheck={false} aria-invalid={invalidAddress}
-                  onChange={(event) => setDraft({ ...draft, base_url: event.target.value })} />
+                  onChange={(event) => { resetKey(); setDraft({ ...draft, base_url: event.target.value }) }} />
                 {invalidAddress && <FieldError>使用 HTTPS 或本机 HTTP 地址，不含登录信息、查询参数或片段。</FieldError>}
               </Field>
             </FieldGroup>
             <Field>
               <FieldLabel htmlFor="pi-api-key">API 密钥</FieldLabel>
-              <Input id="pi-api-key" type="password" autoComplete="new-password" value={key} maxLength={2048} spellCheck={false}
+              <Input id="pi-api-key" type="password" autoComplete="new-password" value={key} maxLength={2048} spellCheck={false} disabled={source === 'environment' || clear}
                 placeholder={saved.key_configured && !newAddress ? '留空保留已有密钥' : '输入模型服务密钥'} onChange={(event) => setKey(event.target.value)} />
-              <FieldDescription>密钥按服务地址保存。切换地址后，原地址的密钥不会自动带入。</FieldDescription>
+              <FieldDescription>{source === 'environment' ? '密钥由环境变量管理。' : source === 'file' ? '当前密钥保存在本地 auth.json。' : '临时密钥在工作台服务退出后失效。'}</FieldDescription>
             </Field>
+            {key.trim() && <Field orientation="horizontal">
+              <Checkbox id="remember-key" checked={remember} onCheckedChange={setRemember} />
+              <FieldLabel htmlFor="remember-key">记住密钥（明文写入 auth.json，随工作区移动）</FieldLabel>
+            </Field>}
+            {source === 'file' && key.trim() && !remember && <FieldDescription>保存后将移除原文件中的密钥，改用临时密钥。</FieldDescription>}
+            {!key.trim() && (source === 'file' || source === 'memory') && <Field orientation="horizontal">
+              <Checkbox id="clear-key" checked={clear} onCheckedChange={setClear} />
+              <FieldLabel htmlFor="clear-key">保存时清除此地址的密钥</FieldLabel>
+            </Field>}
             <ContextFields value={{ use_memory: memory, use_knowledge: knowledge }} onChange={(patch) => setDraft({ ...draft, ...patch })} />
             <FieldDescription>以上为对话默认权限。自动化按各自确认的权限执行。文档向量化需在导入时单独授权。</FieldDescription>
             {!confirming && <RequestError error={save.error} />}
@@ -91,7 +110,7 @@ export function ModelSettings({ saved }: { saved: Preferences }) {
         {test.isPending && <Spinner data-icon="inline-start" />}测试连接
       </Button>
       {dirty && <Button variant="ghost" disabled={disabled} onClick={() => {
-        setKey('')
+        resetKey()
         setDraft({})
         save.reset()
       }}>放弃更改</Button>}
