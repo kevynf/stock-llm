@@ -61,10 +61,10 @@ COPY --from=server-deps /app/node_modules/ ./node_modules/
 COPY --from=server-deps /app/apps/server/ ./apps/server/
 COPY --from=server-deps /app/packages/ ./packages/
 COPY --from=server-build /app/packages/agent/dist/ ./packages/agent/dist/
-COPY --from=server-build /app/packages/database/dist/ ./packages/database/dist/
+COPY --from=server-build --exclude=sqlite*.js /app/packages/database/dist/ ./packages/database/dist/
 COPY --from=server-build /app/packages/knowledge/dist/ ./packages/knowledge/dist/
 COPY --from=server-build /app/packages/stock-data/dist/ ./packages/stock-data/dist/
-COPY --from=server-build /app/apps/server/dist/ ./apps/server/dist/
+COPY --from=server-build --exclude=desktop.js /app/apps/server/dist/ ./apps/server/dist/
 
 FROM application AS setup
 WORKDIR /app/packages/database

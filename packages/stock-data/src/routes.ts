@@ -1,4 +1,4 @@
-import type { Pool } from 'pg'
+import type { Storage } from '@stockllm/contracts/storage'
 import { MarketCache } from './cache.js'
 import type { PdfReader, SdkQuery } from './common.js'
 import { DataError, type DataProvider, type DataRoutes, type Result } from './contracts.js'
@@ -11,7 +11,7 @@ import { screeningProvider } from './screening/selection.js'
 import { stockUniverse } from './screening/universe.js'
 
 type Options = {
-  pool?:Pool
+  pool?:Storage
   sdk?:SdkQuery
   pdf?:PdfReader
   installed?:(signal:AbortSignal)=>Promise<{akshare:boolean;baostock:boolean;pypdf:boolean}>

@@ -1,6 +1,7 @@
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Electrobun, { app, BrowserWindow, PATHS, Tray, Utils, type ElectrobunEvent } from 'electrobun/main'
-import { connect, stopLocalService } from './service.ts'
+import { connect, stopLocalService, workspace as workspaceDir } from './service.ts'
 
 const checkStartup = process.env.STOCKLLM_DESKTOP_CHECK === '1'
 const lifetime = new AbortController()
@@ -52,8 +53,8 @@ Electrobun.events.on('before-quit', (event: ElectrobunEvent<unknown, {allow:bool
   event.response = {allow:false}
   if (lifetime.signal.aborted) return
   lifetime.abort()
-  tray?.remove()
-  void stopLocalService().then(code => {
+  void stopLocalService().catch(() => 1).then(code => {
+    tray?.remove()
     stopped = true
     Utils.quit(exitCode || code || 0)
   })
@@ -78,14 +79,37 @@ function openWorkspace(origin: string, token?: string) {
   })
   workspace = window
   if (checkStartup) {
+    let verified = false
+    const marker = crypto.randomUUID()
     const timeout = setTimeout(() => {
-      console.error('WebView2 加载工作台超时')
+      console.error('WebView2 未能验证工作台和 API')
       quit(1)
-    }, 25_000)
-    window.webview.on('dom-ready', () => {
+    }, 60_000)
+    window.webview.on('did-navigate-in-page', event => {
+      const { detail } = (event as { data: { detail: string } }).data
+      if (verified || detail !== `${origin}/#${marker}`) return
+      verified = true
+      if (process.env.STOCKLLM_CHECK_VERSION) {
+        writeFileSync(join(workspaceDir,'startup.ok'),process.env.STOCKLLM_CHECK_VERSION)
+      }
       clearTimeout(timeout)
-      console.log(`StockLLM WebView2 已加载 ${origin}`)
+      console.log('StockLLM WebView2 and API ready')
       quit()
+    })
+    window.webview.on('dom-ready', () => {
+      window.webview.executeJavascript(`(async () => {
+        if (location.origin !== ${JSON.stringify(origin)}) return
+        const health = await fetch('/api/v1/health').then(r => r.json())
+        const expected = ${JSON.stringify(process.env.STOCKLLM_CHECK_VERSION || '')}
+        if (health.status !== 'ok' || health.protocol_version !== 1 || (expected && health.version !== expected)) return
+        for (let i = 0; i < 100; i++) {
+          if (document.querySelector('#root #research-question')?.getBoundingClientRect().width > 0) {
+            location.hash = ${JSON.stringify(marker)}
+            return
+          }
+          await new Promise(resolve => setTimeout(resolve, 150))
+        }
+      })()`)
     })
   }
 }

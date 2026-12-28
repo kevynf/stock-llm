@@ -1,5 +1,4 @@
-import { InMemoryCredentialStore, type AssistantMessage } from '@earendil-works/pi-ai'
-import { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AgentOptions } from './agent-contract.js'
 import { AgentError } from './resources.js'
 
@@ -27,6 +26,10 @@ export async function resolveModel(options: ModelOptions) {
   const id = official && requested === 'deepseek-v4-flash' ? 'deepseek-flash' : requested
   if (id.length > 200 || /[\s\x00-\x1f]/.test(id)) throw new AgentError('模型标识格式无效。')
 
+  const [{ ModelRuntime }, { InMemoryCredentialStore }] = await Promise.all([
+    import('@earendil-works/pi-coding-agent'), import('@earendil-works/pi-ai'),
+  ])
+  options.signal.throwIfAborted()
   const modelRuntime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(),
     modelsPath: null,

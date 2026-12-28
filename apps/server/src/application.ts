@@ -5,7 +5,7 @@ import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import fastifyStatic from '@fastify/static'
 import { ZodError } from 'zod'
-import { pool, marketPool } from '@stockllm/database'
+import { storage } from '@stockllm/database'
 import { stopPlugin } from './plugins/python.js'
 import { problem } from './support.js'
 import { routes } from './routes.js'
@@ -22,7 +22,7 @@ export async function startApplication(host: string, port: number, root: string,
   if (!local.includes(host) && !token && process.env.STOCKLLM_LOCAL_PROXY !== '1') {
     throw new Error('非本机监听需要设置 STOCKLLM_APP_TOKEN')
   }
-  await pool.query('SELECT disclosure_snapshot FROM app.runs, app.document_chunks LIMIT 0')
+  await storage.query('SELECT disclosure_snapshot FROM app.runs, app.document_chunks LIMIT 0')
 
   const app = Fastify({ bodyLimit:12 * 1024 * 1024, requestTimeout: 130000, logger:false,
     forceCloseConnections:desktop ? true : undefined,
@@ -58,7 +58,7 @@ export async function startApplication(host: string, port: number, root: string,
   })
 
   app.get('/api/v1/health',async () => {
-    await pool.query('select 1')
+    await storage.query('select 1')
     return {status:'ok',version,protocol_version:1,capabilities:['agent-runs','desktop-session-token','system-diagnostics']}
   })
   await app.register(async scoped => routes(scoped), {prefix:'/api/v1'})
@@ -76,14 +76,13 @@ export async function startApplication(host: string, port: number, root: string,
     throw error
   }
   origins.add(origin)
-  const stop = startWorker()
+  const stop = startWorker(desktop)
   return {
     origin,
     async close() {
       await stop()
       await app.close()
       stopPlugin()
-      await Promise.all([pool.end(),marketPool?.end()])
     },
   }
 }

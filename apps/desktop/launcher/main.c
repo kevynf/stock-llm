@@ -15,6 +15,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
         return 1;
     }
     CloseHandle(process.hThread);
+    DWORD result = 0;
+    WCHAR check[2];
+    if (GetEnvironmentVariableW(L"STOCKLLM_DESKTOP_CHECK", check, ARRAYSIZE(check)) == 1 && check[0] == L'1') {
+        if (WaitForSingleObject(process.hProcess, INFINITE) != WAIT_OBJECT_0 ||
+            !GetExitCodeProcess(process.hProcess, &result)) result = 1;
+    }
     CloseHandle(process.hProcess);
-    return 0;
+    return (int)result;
 }

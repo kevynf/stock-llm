@@ -1,18 +1,13 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { and, eq, sql } from 'drizzle-orm'
-import { database, runs } from '@stockllm/database'
 import { schedule } from '../automation/service.js'
 import { safeError } from '../support.js'
 import { execute } from './executor.js'
-import { activeRuns as active, claim, finish, recover, type Job } from './runs.js'
+import { activeRuns as active, claim, renew, finish, recover, runQueue, type Job } from './runs.js'
 
 async function processJob(job: Job, controller: AbortController) {
   const timer = setInterval(async () => {
     try {
-      const updated = await database.update(runs).set({ expires_at: sql`now() + interval '90 seconds'` })
-        .where(and(eq(runs.id, job.id), eq(runs.lease, job.lease!), eq(runs.status, 'running'), sql`${runs.expires_at} > now()`))
-        .returning({ id: runs.id })
-      if (!updated.length) controller.abort()
+      if (!await renew(job)) controller.abort()
     } catch {
       controller.abort()
     }
@@ -27,13 +22,18 @@ async function processJob(job: Job, controller: AbortController) {
   }
 }
 
-export function startWorker() {
+export function startWorker(desktop: boolean) {
   let busy = false
+  let pending = false
   let stopped = false
   let scheduling = false
   const slots = Math.min(8, Math.max(1, Number(process.env.STOCKLLM_WORKERS) || 2))
   const work = async () => {
-    if (busy || stopped) return
+    if (stopped) return
+    if (busy) {
+      pending = true
+      return
+    }
     busy = true
     try {
       while (!stopped && active.size < slots) {
@@ -43,12 +43,18 @@ export function startWorker() {
         active.get(job.id)?.abort()
         active.set(job.id, controller)
         if (stopped) controller.abort()
-        void processJob(job, controller).catch(() => console.error('任务未能提交，等待租约恢复', job.id))
+        void processJob(job, controller)
+          .catch(() => console.error('任务未能提交，等待租约恢复', job.id))
+          .finally(work)
       }
     } catch {
       console.error('领取研究任务失败，稍后重试')
     } finally {
       busy = false
+      if (pending) {
+        pending = false
+        void work()
+      }
     }
   }
   const sweep = async () => {
@@ -56,6 +62,7 @@ export function startWorker() {
     scheduling = true
     try {
       await recover()
+      void work()
       if (!stopped) await schedule()
     } catch {
       console.error('计划任务暂时无法提交，下一轮重试')
@@ -63,12 +70,13 @@ export function startWorker() {
       scheduling = false
     }
   }
-  const poll = setInterval(work, 500)
+  runQueue.on('ready', work)
+  const poll = desktop ? undefined : setInterval(work, 2000)
   const clock = setInterval(sweep, 15000)
   void sweep()
-  void work()
   return async () => {
     stopped = true
+    runQueue.off('ready', work)
     clearInterval(poll)
     clearInterval(clock)
     for (const controller of active.values()) controller.abort()

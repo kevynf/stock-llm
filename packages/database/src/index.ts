@@ -1,21 +1,27 @@
-import { drizzle } from 'drizzle-orm/node-postgres'
-import pg from 'pg'
-import * as schema from './schema.js'
+import type { Connection, Storage } from '@stockllm/contracts/storage'
+import type { automations, runs, threads, preferences } from './schema.js'
 
-export const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 12,
-  connectionTimeoutMillis: 5000,
-  statement_timeout: 25000,
-  idle_in_transaction_session_timeout: 15000,
-})
-pool.on('error', () => console.error('数据库连接中断，等待重新连接'))
-export const database = drizzle(pool, { schema })
-export const marketPool = process.env.STOCKLLM_MARKET_DATABASE_URL ? new pg.Pool({
-  connectionString:process.env.STOCKLLM_MARKET_DATABASE_URL,
-  max:4,connectionTimeoutMillis:5000,statement_timeout:25000,idle_in_transaction_session_timeout:15000,
-}) : undefined
-marketPool?.on('error',() => console.error('行情缓存连接中断，等待重新连接'))
-export type Tx = Parameters<Parameters<typeof database.transaction>[0]>[0]
+export type Job = typeof runs.$inferSelect
+export type AutomationRow = typeof automations.$inferSelect
+export type ThreadRow = typeof threads.$inferSelect
+export type PreferenceRow = typeof preferences.$inferSelect
 
-export * from './schema.js'
+export type { Connection, Storage }
+export type Tx = Connection
+export type WorkspaceStorage = Storage & { market?: Storage }
+export let storage: WorkspaceStorage
+
+export function configureStorage(store: WorkspaceStorage) {
+  if (storage) throw new Error('存储已初始化')
+  storage = store
+}
+
+const jsonFields = new Set(['input','blocks','usage','cursor','spec','tiles','payload','disclosure_snapshot','config'])
+export function decodeRow<T extends object>(row:T):T {
+  return Object.fromEntries(Object.entries(row).map(([key,value]) => {
+    if (value instanceof Date) return [key,value.toISOString()]
+    if (typeof value === 'string' && jsonFields.has(key)) return [key,JSON.parse(value)]
+    if (typeof value === 'number' && (key === 'enabled' || key === 'trial')) return [key,Boolean(value)]
+    return [key,value]
+  })) as T
+}

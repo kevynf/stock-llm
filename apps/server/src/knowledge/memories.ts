@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Memory } from '@stockllm/contracts'
 import type { Tx } from '@stockllm/database'
@@ -13,18 +12,16 @@ const edit = z.object({content:content.optional(), enabled:z.boolean().optional(
 export async function writeMemory(tx: Tx, body: unknown, id?: string): Promise<Memory> {
   const value = id ? edit.parse(body) : { ...create.parse(body), enabled:true }
   if (value.content) {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${value.content}, 2))`)
-    const duplicate = await tx.execute(sql`
-      SELECT enabled FROM app.memories WHERE content=${value.content} AND id IS DISTINCT FROM ${id ?? null} LIMIT 1`)
+    await tx.lock(value.content,2)
+    const duplicate = await tx.query('SELECT enabled FROM app.memories WHERE content=$1 AND id IS DISTINCT FROM $2 LIMIT 1',[value.content,id ?? null])
     if (duplicate.rows.length) throw problem(409,duplicate.rows[0].enabled
       ? '这条偏好已保存' : '这条偏好已停用，请在记忆管理中重新启用')
   }
-  const mutation = id ? sql`
-    UPDATE app.memories SET content=coalesce(${value.content ?? null}, content),
-      enabled=coalesce(${value.enabled ?? null}, enabled), updated_at=now() WHERE id=${id}`
-    : sql`INSERT INTO app.memories (id, content) VALUES (${randomUUID()}, ${value.content})`
-  const result = await tx.execute<{id:string;content:string;enabled:boolean;updated_at:string}>(sql`
-    ${mutation} RETURNING id, content, enabled, updated_at`)
+  const mutation = id
+    ? 'UPDATE app.memories SET content=coalesce($2,content),enabled=coalesce($3,enabled),updated_at=now() WHERE id=$1'
+    : 'INSERT INTO app.memories(id,content,enabled) VALUES ($1,$2,$3)'
+  const result = await tx.query<Memory>(mutation+' RETURNING id,content,enabled,updated_at',
+    [id ?? randomUUID(),value.content ?? null,value.enabled ?? null])
   const saved = required(result.rows[0],'记忆不存在或已删除')
-  return {...saved, updated_at:new Date(saved.updated_at).toISOString()}
+  return {...saved, enabled:Boolean(saved.enabled), updated_at:new Date(saved.updated_at).toISOString()}
 }

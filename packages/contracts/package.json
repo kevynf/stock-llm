@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./storage": {
+      "types": "./src/storage.ts"
+    },
     ".": {
       "types": "./src/index.ts"
     }

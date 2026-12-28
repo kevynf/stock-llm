@@ -1,7 +1,7 @@
 import { devNull } from 'node:os'
 import path from 'node:path'
-import { createMcpExtension, type ExtensionFactory, type McpServerEntry } from '@earendil-works/pi-coding-agent'
-import { McpClient, StdioTransport, StreamableHttpTransport, type ToolAnnotations } from '@earendil-works/pi-mcp'
+import type { ExtensionFactory, McpServerEntry } from '@earendil-works/pi-coding-agent'
+import type { McpClient, ToolAnnotations } from '@earendil-works/pi-mcp'
 import { z } from 'zod'
 import type { McpServer, McpTool } from '@stockllm/contracts'
 import { endpoint } from './models.js'
@@ -47,6 +47,7 @@ async function withCatalog<Result>(server: McpServer, signal: AbortSignal,
   use: (client: McpClient, tools: McpTool[]) => Promise<Result>) {
   const settings = transport(server)
   const local = settings.type === 'stdio' ? localConfig(server) : undefined
+  const { McpClient, StdioTransport, StreamableHttpTransport } = await import('@earendil-works/pi-mcp')
   const connection = settings.type === 'stdio'
     ? new StdioTransport({...settings, maxMessageBytes:4 * 1024 * 1024})
     : new StreamableHttpTransport({
@@ -115,7 +116,7 @@ export async function withMarketTool<Result>(server: McpServer, tool: string, si
   })
 }
 
-export function mcpExtensions(config: McpServer[], labels: Map<string, string>): ExtensionFactory[] {
+export async function mcpExtensions(config: McpServer[], labels: Map<string, string>): Promise<ExtensionFactory[]> {
   const allowed = new Set<string>()
   const namespaces = new Set<string>()
   const servers: McpServerEntry[] = []
@@ -142,6 +143,7 @@ export function mcpExtensions(config: McpServer[], labels: Map<string, string>):
     })
   }
   if (!servers.length) return []
+  const { createMcpExtension } = await import('@earendil-works/pi-coding-agent')
   const extension = createMcpExtension({
     loadConfig: () => ({ servers, errors: [], autoEnableCodemode: false }),
     logPath: devNull,

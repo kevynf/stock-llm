@@ -2,11 +2,10 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
-import { fileURLToPath } from 'node:url'
+import { root } from '../root.js'
 import { z } from 'zod'
 import { DataError, type SdkQuery } from '@stockllm/stock-data'
 
-const root = fileURLToPath(new URL('../../../../',import.meta.url))
 const worker = resolve(root,'plugins/python/worker.py')
 const configured = process.env.STOCKLLM_PYTHON
 const executable = configured || resolve(root,process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, open, readFile, rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import type { Pool, PoolClient } from 'pg'
+import type { Connection, Storage } from '@stockllm/contracts/storage'
 import { z } from 'zod'
 import type { DocumentInfo, DocumentInput } from '@stockllm/contracts'
 import { embeddingConfig, embeddings } from './embedding.js'
@@ -39,13 +39,13 @@ interface DocumentRow {
   scope: DocumentInfo['scope']
   scope_id: string | null
   revision: number
-  created_at: Date
+  created_at: Date | string
   pages: number
   embedding_model: string | null
   sha256: string
 }
 
-const columns = `id, title, source, code, published_at::text, scope, scope_id,
+const columns = `id, title, source, code, CAST(published_at AS text) AS published_at, scope, scope_id,
   revision, created_at, pages, embedding_model, sha256`
 
 function documentInfo(row: DocumentRow): DocumentInfo {
@@ -58,7 +58,7 @@ function documentInfo(row: DocumentRow): DocumentInfo {
     scope: row.scope,
     scope_id: row.scope_id ?? undefined,
     version: `v${row.revision}`,
-    created_at: row.created_at.toISOString(),
+    created_at: new Date(row.created_at).toISOString(),
     pages: row.pages,
     indexed: true,
   }
@@ -90,16 +90,33 @@ async function originalPath(id: string, create = false) {
   return join(directory, validate(identifier, id, '文档标识无效'))
 }
 
-async function insertChunks(
-  client: PoolClient, documentId: string, chunks: ReturnType<typeof splitPages>,
-  metadata: string, vectors?: string[],
+function prepareChunks(
+  pool: Storage, chunks: ReturnType<typeof splitPages>, metadata: string, vectors?: number[][],
 ) {
-  for (let offset = 0; offset < chunks.length; offset += 64) {
-    const batch = chunks.slice(offset, offset + 64).map((chunk, index) => ({
+  return chunks.map((chunk, index) => {
+    const vector = vectors?.[index]
+    return {
       ...chunk,
-      terms: keywords((offset + index === 0 ? metadata + ' ' : '') + chunk.body).join(' '),
-      embedding: vectors?.[offset + index],
-    }))
+      terms: keywords((index === 0 ? metadata + ' ' : '') + chunk.body).join(' '),
+      embedding: !vector ? null : pool.dialect === 'sqlite'
+        ? Buffer.from(new Float32Array(vector).buffer)
+        : JSON.stringify(vector),
+    }
+  })
+}
+
+async function insertChunks(client: Connection, documentId: string, chunks: ReturnType<typeof prepareChunks>) {
+  if (client.dialect === 'sqlite') {
+    for (const chunk of chunks) {
+      await client.query(
+        'INSERT INTO app.document_chunks (id, document_id, page, ordinal, body, keywords, embedding) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        [chunk.id, documentId, chunk.page, chunk.ordinal, chunk.body, chunk.terms, chunk.embedding],
+      )
+    }
+    return
+  }
+  for (let offset = 0; offset < chunks.length; offset += 64) {
+    const batch = chunks.slice(offset, offset + 64)
     await client.query(
       `INSERT INTO app.document_chunks (id, document_id, page, ordinal, body, keywords, embedding)
        SELECT id, $1, page, ordinal, body, array_to_tsvector(string_to_array(terms, ' ')), embedding::vector
@@ -111,12 +128,12 @@ async function insertChunks(
   }
 }
 
-export async function listDocuments(pool: Pool): Promise<DocumentInfo[]> {
+export async function listDocuments(pool: Storage): Promise<DocumentInfo[]> {
   const result = await pool.query<DocumentRow>(`SELECT ${columns} FROM app.documents ORDER BY created_at DESC, id`)
   return result.rows.map(documentInfo)
 }
 
-export async function saveDocument(pool: Pool, input: DocumentInput, parser: DocumentParser): Promise<DocumentInfo> {
+export async function saveDocument(pool: Storage, input: DocumentInput, parser: DocumentParser): Promise<DocumentInfo> {
   const value = validate(documentInput, input, '请检查标题、来源、文档格式、公开日期、证券代码和资料范围')
   if (value.scope !== 'personal') {
     const statement = value.scope === 'chat'
@@ -141,33 +158,10 @@ export async function saveDocument(pool: Pool, input: DocumentInput, parser: Doc
   const config = value.allow_embedding ? embeddingConfig() : undefined
   const vectors = config ? await embeddings(config, chunks.map(chunk => chunk.body)) : undefined
   const model = vectors ? config?.key : null
-  const client = await pool.connect()
+  const metadata = [value.title, value.code, value.published_at].filter(Boolean).join(' ')
+  const prepared = prepareChunks(pool, chunks, metadata, vectors)
   let created = false
   try {
-    await client.query('BEGIN')
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [series])
-    const latest = await client.query<DocumentRow & { allow_embedding: boolean }>(
-      `SELECT ${columns}, allow_embedding FROM app.documents WHERE series_key = $1 ORDER BY revision DESC LIMIT 1`,
-      [series],
-    )
-    const previous = latest.rows[0]
-    if (previous && previous.sha256 === digest && previous.source === source &&
-      previous.published_at === (value.published_at ?? null) && previous.allow_embedding === Boolean(value.allow_embedding) &&
-      previous.embedding_model === model) {
-      await client.query('COMMIT')
-      return documentInfo(previous)
-    }
-    const result = await client.query<DocumentRow>(
-      `INSERT INTO app.documents (
-         id, title, source, code, published_at, scope, scope_id, format, series_key, revision, sha256,
-         pages, allow_embedding, embedding_model
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-       RETURNING ${columns}`,
-      [id, value.title, source, value.code, value.published_at, value.scope, value.scope_id, value.format,
-        series, (previous?.revision ?? 0) + 1, digest, pages.length, Boolean(value.allow_embedding), model],
-    )
-    const metadata = [value.title, value.code, value.published_at].filter(Boolean).join(' ')
-    await insertChunks(client, id, chunks, metadata, vectors)
     const file = await open(path, 'wx', 0o600)
     created = true
     try {
@@ -176,19 +170,40 @@ export async function saveDocument(pool: Pool, input: DocumentInput, parser: Doc
     } finally {
       await file.close()
     }
-    await client.query('COMMIT')
-    return documentInfo(result.rows[0])
+    const saved = await pool.transaction(async client => {
+      await client.lock(series, 0)
+      const latest = await client.query<DocumentRow & { allow_embedding: boolean | number }>(
+        `SELECT ${columns}, allow_embedding FROM app.documents WHERE series_key = $1 ORDER BY revision DESC LIMIT 1`,
+        [series],
+      )
+      const previous = latest.rows[0]
+      if (previous && previous.sha256 === digest && previous.source === source &&
+        previous.published_at === (value.published_at ?? null) && Boolean(previous.allow_embedding) === Boolean(value.allow_embedding) &&
+        previous.embedding_model === model) {
+        return documentInfo(previous)
+      }
+      const result = await client.query<DocumentRow>(
+        `INSERT INTO app.documents (
+           id, title, source, code, published_at, scope, scope_id, format, series_key, revision, sha256,
+           pages, allow_embedding, embedding_model
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         RETURNING ${columns}`,
+        [id, value.title, source, value.code ?? null, value.published_at ?? null, value.scope, value.scope_id ?? null, value.format,
+          series, (previous?.revision ?? 0) + 1, digest, pages.length, Boolean(value.allow_embedding), model],
+      )
+      await insertChunks(client, id, prepared)
+      return documentInfo(result.rows[0])
+    })
+    if (saved.id !== id) await rm(path, { force: true })
+    return saved
   } catch (error) {
-    await client.query('ROLLBACK')
     if (created) await rm(path, { force: true })
     if (error instanceof KnowledgeError) throw error
     throw new KnowledgeError(500, '无法保存文档，请检查数据库与原件目录')
-  } finally {
-    client.release()
   }
 }
 
-export async function readDocument(pool: Pool, id: string, page: number): Promise<{ document: DocumentInfo; text: string }> {
+export async function readDocument(pool: Storage, id: string, page: number): Promise<{ document: DocumentInfo; text: string }> {
   const key = validate(identifier, id, '文档标识无效')
   const number = validate(z.number().int().min(1).max(1000), page, '页码无效')
   const result = await pool.query<DocumentRow & { text: string | null }>(
@@ -212,7 +227,7 @@ export async function readDocument(pool: Pool, id: string, page: number): Promis
   throw new KnowledgeError(410, '该版本原件校验失败')
 }
 
-export async function deleteDocument(pool: Pool, id: string): Promise<void> {
+export async function deleteDocument(pool: Storage, id: string): Promise<void> {
   const key = validate(identifier, id, '文档标识无效')
   const result = await pool.query('DELETE FROM app.documents WHERE id = $1', [key])
   if (!result.rowCount) throw new KnowledgeError(404, '文档不存在或已撤回')

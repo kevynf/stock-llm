@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { McpServer, Preferences, Study } from '@stockllm/contracts'
-import { database, preferences, type Tx } from '@stockllm/database'
+import { decodeRow, storage, type PreferenceRow, type Tx } from '@stockllm/database'
 import { embeddingConfigured } from '@stockllm/knowledge'
 import { problem, shanghaiDate } from './support.js'
 
@@ -77,7 +76,7 @@ export async function captureMcp<Input extends Study>(tx: Tx, input: Input): Pro
     delete updated.mcp_scope
     return updated
   }
-  const [row] = await tx.select().from(preferences).where(eq(preferences.id,'personal')).for('share')
+  const row = await readSettings(tx)
   const current = row?.config.mcp.filter(server => server.enabled) ?? []
   const scope = input.mcp_scope ?? current
   return {...input, mcp_scope:approvedMcp({...input,mcp_scope:scope},current)}
@@ -172,8 +171,13 @@ function updateKey(address: string, key: string | undefined, action: 'memory' | 
   else temporaryKeys.delete(address)
 }
 
+export async function readSettings(tx?:Tx) {
+  const {rows} = await (tx ?? storage).query<PreferenceRow>("SELECT * FROM app.preferences WHERE id='personal'" + (tx?.forShare ?? ''))
+  return rows[0] && decodeRow(rows[0])
+}
+
 export async function getPreferences(): Promise<Preferences> {
-  const [row] = await database.select().from(preferences).where(eq(preferences.id, 'personal'))
+  const row = await readSettings()
   const saved = row?.config ?? config.parse(defaults)
   const address = saved.base_url
   const source = environmentKey(address) ? 'environment' : temporaryKeys.has(address) ? 'memory' : savedKeys()[address] ? 'file' : undefined
@@ -183,7 +187,6 @@ export async function getPreferences(): Promise<Preferences> {
 export async function savePreferences(body: unknown) {
   const { api_key, key_action, ...values } = config.parse(body)
   if (api_key || key_action) updateKey(values.base_url,api_key,key_action ?? 'memory')
-  await database.insert(preferences).values({ id: 'personal', config: values })
-    .onConflictDoUpdate({ target: preferences.id, set: { config: values } })
+  await storage.query("INSERT INTO app.preferences(id,config) VALUES ('personal',$1) ON CONFLICT(id) DO UPDATE SET config=excluded.config", [JSON.stringify(values)])
   return getPreferences()
 }

@@ -1,16 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { eq, sql } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { boards, database } from '@stockllm/database'
+import { decodeRow, storage } from '@stockllm/database'
 import type { Board, BoardTile, TileDraft } from '@stockllm/contracts'
 import { problem, query } from '../support.js'
 import { designTiles } from '../genui/planner.js'
 import { snapshot, tileDraft, widgetSpec } from '../genui/widgets.js'
 import { boardTiles } from './layout.js'
 
-const personal = eq(boards.id,'personal')
 const layout = z.object({revision:z.int().nonnegative(),tiles:boardTiles})
 const generate = z.object({prompt:query.max(1000),data_mode:z.literal('live')})
 
@@ -23,21 +21,21 @@ function activeBoard({revision,tiles}:Board):Board {
 }
 
 async function changeBoard(update: (board: Board) => BoardTile[]): Promise<Board> {
-  return database.transaction(async tx => {
-    await tx.insert(boards).values({id:'personal',revision:0,tiles:[]}).onConflictDoNothing()
-    const [current] = await tx.select().from(boards).where(personal).for('update')
+  return storage.transaction(async tx => {
+    await tx.query("INSERT INTO app.boards(id,revision,tiles) VALUES ('personal',0,'[]') ON CONFLICT DO NOTHING")
+    const current = decodeRow((await tx.query<Board>("SELECT revision,tiles FROM app.boards WHERE id='personal'"+tx.forUpdate)).rows[0])
     const tiles = update(activeBoard(current))
     if (tiles.length > 80) throw problem(422,'看板和抽屉最多保存 80 张磁贴，请先移除不用的磁贴。')
     if (isDeepStrictEqual(tiles,current.tiles)) return {revision:current.revision,tiles:current.tiles}
-    const [saved] = await tx.update(boards).set({tiles,revision:sql`${boards.revision}+1`}).where(personal).returning()
-    return {revision:saved.revision,tiles:saved.tiles}
+    await tx.query("UPDATE app.boards SET tiles=$1,revision=revision+1 WHERE id='personal'",[JSON.stringify(tiles)])
+    return {revision:current.revision+1,tiles}
   })
 }
 
 export function boardRoutes(app: FastifyInstance) {
   app.get('/board',async () => {
-    const [board] = await database.select({revision:boards.revision,tiles:boards.tiles}).from(boards).where(personal)
-    return board ? activeBoard(board) : {revision:0,tiles:[]}
+    const [board] = (await storage.query<Board>("SELECT revision,tiles FROM app.boards WHERE id='personal'")).rows
+    return board ? activeBoard(decodeRow(board)) : {revision:0,tiles:[]}
   })
   app.put('/board',async request => {
     const next = layout.parse(request.body)

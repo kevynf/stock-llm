@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { parseFrontmatter } from '@earendil-works/pi-coding-agent'
+import { parse } from 'yaml'
 import type { Skill } from '@stockllm/contracts'
 
 export class AgentError extends Error {
@@ -33,27 +33,30 @@ function parseSkill(content: string) {
   if (!content.trim() || content.includes('\0') || Buffer.byteLength(content) > maxSkillBytes) {
     throw new AgentError('请提供不超过 32 KiB 的 SKILL.md 文本。')
   }
-  let parsed
+  const text = content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const end = text.startsWith('---\n') ? text.indexOf('\n---', 3) : -1
+  if (end < 0) throw new AgentError('Skill 需要 YAML 元数据。')
+  let metadata: Record<string, unknown>
   try {
-    parsed = parseFrontmatter(content)
+    metadata = parse(text.slice(4, end)) ?? {}
   } catch {
     throw new AgentError('无法解析 Skill 的 YAML 元数据。')
   }
-  const { name, description } = parsed.frontmatter
-  const body = parsed.body.trim()
+  const { name, description } = metadata
+  const body = text.slice(end + 4).trim()
   if (typeof name !== 'string' || name.length > 64 || !validName.test(name)) {
     throw new AgentError('Skill 名称须为小写英文、数字或单连字符，最多 64 个字符。')
   }
   if (typeof description !== 'string' || !description.trim() || description.length > 1024 || !body) {
     throw new AgentError('Skill 需要有效的 description 和正文。')
   }
-  if (parsed.frontmatter['allowed-tools'] || parsed.frontmatter.compatibility || parsed.frontmatter.scripts) {
+  if (metadata['allowed-tools'] || metadata.compatibility || metadata.scripts) {
     throw new AgentError('仅支持自包含的研究说明，不能导入需要工具授权、脚本或额外环境的 Skill。')
   }
   const title = body.match(/^#\s+([^\r\n]{1,80})$/m)?.[1]?.trim()
   return {
     skill: { id: name, name: title || name, description: description.trim() },
-    manualOnly: parsed.frontmatter['disable-model-invocation'] === true,
+    manualOnly: metadata['disable-model-invocation'] === true,
     body,
   }
 }

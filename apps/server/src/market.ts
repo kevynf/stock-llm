@@ -1,13 +1,13 @@
 import { AgentError, withMarketTool } from '@stockllm/agent'
 import type { McpServer } from '@stockllm/contracts'
 import { akToolsProvider, createStockData, DataError, nativeRoutes, mcpMarketProvider } from '@stockllm/stock-data'
-import { marketPool } from '@stockllm/database'
+import { storage } from '@stockllm/database'
 import { installed, readPdf, sdkQuery } from './plugins/python.js'
 
 const directory = process.env.STOCKLLM_SEARCH_AKTOOLS_URL
 
 const defaults = nativeRoutes({
-  pool:marketPool,sdk:sdkQuery,pdf:readPdf,installed,
+  pool:storage.market,sdk:sdkQuery,pdf:readPdf,installed,
   budgetMB:Number(process.env.STOCKLLM_CACHE_BUDGET_MB),
   poolSize:Number(process.env.STOCKLLM_LIVE_POOL_SIZE),
   akTools:process.env.STOCKLLM_AKTOOLS_URL ? {baseUrl:process.env.STOCKLLM_AKTOOLS_URL,token:process.env.STOCKLLM_AKTOOLS_TOKEN} : undefined,

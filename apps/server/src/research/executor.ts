@@ -1,7 +1,6 @@
-import { and, eq, sql } from 'drizzle-orm'
 import type { AutomationSpec, Block, Evidence, RunEvent } from '@stockllm/contracts'
 import { deleteSession, runAgent } from '@stockllm/agent'
-import { database, pool, runs } from '@stockllm/database'
+import { storage } from '@stockllm/database'
 import { recallMemories, searchKnowledge } from '@stockllm/knowledge'
 import { sessionKey } from '../chat/sessions.js'
 import { applyReview, loadAutomation, previousReview } from '../automation/review.js'
@@ -29,7 +28,7 @@ export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
   const emit = (event: Omit<RunEvent,'sequence'>) => {
     writing = writing.then(async () => {
       signal.throwIfAborted()
-      await database.transaction(tx => appendEvent(tx,job.id,event,job.lease!))
+      await storage.transaction(tx => appendEvent(tx,job.id,event,job.lease!))
       mergeBlock(blocks,event)
     })
     return writing
@@ -104,12 +103,12 @@ export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
       }
     }
     if (input.use_memory && key) {
-      context.user_preferences = await recallMemories(pool, [input.prompt,...input.codes].join(' '))
+      context.user_preferences = await recallMemories(storage, [input.prompt,...input.codes].join(' '))
     }
     const lookup = async (query: string, code?: string) => {
       if (!input.use_knowledge) throw problem(403,'本轮没有授权访问知识库')
       if (code && input.codes.length && !input.codes.includes(code)) throw problem(422,'查询的证券超出本轮研究范围')
-      const results = await searchKnowledge(pool,query.slice(0,2000),{
+      const results = await searchKnowledge(storage,query.slice(0,2000),{
         code, codes:input.codes.length ? input.codes : undefined, chat_id:job.trial && !job.automation_id ? undefined : job.chat_id,
         automation_id:job.automation_id ?? undefined, as_of:input.as_of,
         document_ids:input.document_ids,
@@ -162,9 +161,8 @@ export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
       if (job.attempt > 1) await deleteSession(sessionKey(job))
       result.model = preferences.model
       if (input.max_output_tokens !== undefined) {
-        const [reserved] = await database.update(runs).set({model:preferences.model}).where(and(
-          eq(runs.id,job.id),eq(runs.lease,job.lease!),eq(runs.status,'running'),sql`${runs.expires_at}>now()`,
-        )).returning({id:runs.id})
+        const [reserved] = (await storage.query(`UPDATE app.runs SET model=$1 WHERE id=$2 AND lease=$3
+          AND status='running' AND expires_at>now() RETURNING id`,[preferences.model,job.id,job.lease])).rows
         if (!reserved) throw problem(409,'任务已停止，未发起模型请求')
       }
       const response = await runAgent({

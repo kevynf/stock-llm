@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { ElectrobunConfig } from 'electrobun'
 
 const {version} = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
@@ -13,12 +13,7 @@ const resources: Record<string,string> = {
   '../../skills': 'runtime/skills',
   '../../plugins/python/worker.py': 'runtime/plugins/python/worker.py',
   '../web/dist': 'runtime/apps/web/dist',
-  'dist/server/dist': 'runtime/apps/server/dist',
-  'dist/server/node_modules/[a-zA-Z0-9@_]*/**/{*.js,*.mjs,*.cjs,*.json,*.sql,*.node,*.wasm,*.proto,*LICENSE*,*license*,*NOTICE*,*COPYING*}': 'runtime/apps/server/node_modules',
-  'dist/runtime/Library/bin/{postgres,pg_ctl,initdb}.exe': 'runtime/Library/bin',
-  'dist/runtime/Library/bin/{api-ms-*,*140*,ucrtbase,zlib*,libssl-*,libcrypto-*,*64,libxml2,libpq,icuuc??,icudt??,iconv,charset,liblzma}.dll': 'runtime/Library/bin',
-  'dist/runtime/Library/lib/{plpgsql,vector,dict_snowball,utf8_and_*}.dll': 'runtime/Library/lib',
-  'dist/runtime/Library/share': 'runtime/Library/share',
+  'dist/runtime/Library/bin/{api-ms-*,*140*,ucrtbase,zlib*,libssl-*,libcrypto-*,liblzma,iconv,charset,libxml2}.dll': 'runtime/Library/bin',
   'dist/runtime/python.exe': 'runtime/python.exe',
   'dist/runtime/LICENSE_PYTHON.txt': 'runtime/LICENSE_PYTHON.txt',
   'dist/runtime/*.dll': 'runtime',
@@ -28,6 +23,47 @@ const resources: Record<string,string> = {
 }
 
 if (!development) {
+  const server = new URL('./dist/server/',import.meta.url)
+  const external = ['pino','typebox']
+  const bundle = await Bun.build({
+    entrypoints:[join(realpathSync(server),'dist/desktop.js')],
+    target:'bun', format:'esm', splitting:true, minify:{whitespace:true,syntax:true},
+    external:[...external,'@earendil-works/*','vite'],
+    outdir:join(import.meta.dirname,'dist/backend'),
+  })
+  if (!bundle.success) throw new AggregateError(bundle.logs,'桌面服务构建失败')
+  for (const output of bundle.outputs) {
+    const name = basename(output.path)
+    resources[`dist/backend/${name}`] = `runtime/apps/server/dist/${name}`
+  }
+
+  const modules = new Set<string>()
+  const resolved = new Set<string>()
+  function include(name:string, parents:URL[] = [server], required = true) {
+    const relative = `node_modules/${name}/package.json`
+    const index = parents.findIndex(parent=>existsSync(new URL(relative,parent)))
+    if (index < 0) {
+      if (required) throw new Error(`缺少桌面服务依赖 ${name}`)
+      return
+    }
+    const manifest = new URL(relative,parents[index])
+    if (resolved.has(manifest.href)) return
+    resolved.add(manifest.href)
+    modules.add(manifest.href.slice(server.href.length).split('/')[1])
+    const pkg = JSON.parse(readFileSync(manifest,'utf8'))
+    const roots = [new URL('.',manifest),...parents.slice(index)]
+    for (const dependency of Object.keys(pkg.dependencies ?? {})) include(dependency,roots,!pkg.optionalDependencies?.[dependency])
+    for (const dependency of Object.keys({...pkg.optionalDependencies,...pkg.peerDependencies})) include(dependency,roots,false)
+  }
+  for (const name of external) include(name)
+  const agent = JSON.parse(readFileSync(new URL('node_modules/@stockllm/agent/package.json',server),'utf8'))
+  for (const name of Object.keys(agent.dependencies)) {
+    if (name.startsWith('@earendil-works/')) include(name)
+  }
+  const files = '{*.js,*.mjs,*.cjs,*.json,*.sql,*.node,*.wasm,*.proto}'
+  resources[`dist/server/node_modules/{${[...modules].sort().join(',')}}/**/${files}`] = 'runtime/apps/server/node_modules'
+  resources['dist/server/node_modules/[a-zA-Z0-9@_]*/**/{*LICENSE*,*license*,*NOTICE*,*COPYING*}'] = 'runtime/licenses/server'
+
   for (const name of ['runtime/python.exe','sdk/akshare','sdk/baostock','sdk/pandas','sdk/pypdf']) {
     if (!existsSync(new URL(`./dist/${name}`,import.meta.url))) throw new Error(`缺少桌面端依赖 dist/${name}，请先准备运行环境和数据插件`)
   }
@@ -49,7 +85,6 @@ if (!development) {
   const metadata = new URL('./dist/runtime/conda-meta/',import.meta.url)
   for (const name of readdirSync(metadata).filter(file => file.endsWith('.json'))) {
     const pkg = JSON.parse(readFileSync(new URL(name,metadata),'utf8'))
-    if (pkg.name === 'nodejs') continue
     const licenses = join(pkg.link.source,'info','licenses')
     if (existsSync(licenses)) resources[licenses] = `runtime/licenses/${pkg.name}`
   }

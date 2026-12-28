@@ -1,7 +1,6 @@
-import { desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { TileDraft, WidgetSnapshot, WidgetSpec } from '@stockllm/contracts'
-import { database, notifications, runs, watchlist } from '@stockllm/database'
+import { storage } from '@stockllm/database'
 import { latestCommon, releasedPeriods, type Result } from '@stockllm/stock-data'
 import { symbol } from '../config.js'
 import { market } from '../market.js'
@@ -38,13 +37,13 @@ export async function snapshot(spec: WidgetSpec, signal: AbortSignal, asOf = sha
   const [code] = spec.codes
   const params = {code,as_of:asOf,data_mode:spec.data_mode}
   if (spec.kind === 'activity') {
-    const items = await database.select({label:notifications.title,detail:notifications.created_at,
-      chat_id:runs.chat_id,run_id:runs.id}).from(notifications).innerJoin(runs,eq(notifications.run_id,runs.id))
-      .orderBy(desc(notifications.created_at)).limit(15)
+    const {rows:items} = await storage.query<{label:string;detail:string;chat_id:string;run_id:string}>(`
+      SELECT n.title AS label,n.created_at AS detail,r.chat_id,n.run_id FROM app.notifications n
+      JOIN app.runs r ON n.run_id=r.id ORDER BY n.created_at DESC LIMIT 15`)
     return {...base,source:'研究动态',rows:items}
   }
   if (spec.kind === 'watchlist') {
-    const items = await database.select().from(watchlist).orderBy(watchlist.code)
+    const {rows:items} = await storage.query<{name:string;code:string;note:string}>('SELECT * FROM app.watchlist ORDER BY code')
     return {...base,source:'我的自选股',rows:items.map(item => ({
       label:`${item.name} ${item.code}`,detail:item.note || '暂无备注',
     }))}

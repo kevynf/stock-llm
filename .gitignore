@@ -63,6 +63,7 @@ node_modules/
 .pnpm-store/
 .stockllm-state/
 .stockllm-dev/
+.stockllm-desktop/
 workspace/agent/auth.json*
 apps/desktop/.hutch/
 apps/desktop/.cottontail-tmp/

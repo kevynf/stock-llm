@@ -1,15 +1,14 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { database, runs } from '@stockllm/database'
+import { storage } from '@stockllm/database'
 import { decide } from '../automation/service.js'
 import { foregroundIntent, requestPrompt } from '../automation/intent.js'
 import { scheduleIssue } from '../automation/schedule.js'
 import { captureMcp, runInput } from '../config.js'
 import { tileDraft } from '../genui/widgets.js'
 import { paramsId, problem, required } from '../support.js'
-import { cancel, enqueue, listRuns, pendingEvents, readRun } from './runs.js'
+import { cancel, enqueue, listRuns, pendingEvents, readRun, submitRun } from './runs.js'
 import { symbols } from './symbols.js'
 
 const studyRequest = runInput.safeExtend({widget:tileDraft.optional()})
@@ -33,7 +32,7 @@ export function researchRoutes(app: FastifyInstance) {
       input.codes = symbols(requestPrompt(input))
       if (input.codes.length > 20) throw problem(422,'每次最多研究 20 家公司，请缩小范围。')
     }
-    const id = await database.transaction(async tx => enqueue(tx,await captureMcp(tx,input)))
+    const id = await submitRun(async tx => enqueue(tx,await captureMcp(tx,input)))
     return reply.code(202).send(await readRun(id))
   })
   app.get('/runs', async request => listRuns({automationId:z.object({automation_id:z.uuid()}).parse(request.query).automation_id}))
@@ -46,7 +45,7 @@ export function researchRoutes(app: FastifyInstance) {
   app.post('/runs/:id/decisions', async request => decide(paramsId(request.params),request.body))
   app.get('/runs/:id/events', async (request,reply) => {
     const id = paramsId(request.params)
-    const [job] = await database.select({id:runs.id}).from(runs).where(eq(runs.id,id))
+    const [job] = (await storage.query('SELECT id FROM app.runs WHERE id=$1',[id])).rows
     required(job,'未找到本次研究')
     const after = z.object({after:z.coerce.number().int().nonnegative().default(0)}).parse(request.query).after
     const last = Number(request.headers['last-event-id'])
@@ -72,7 +71,7 @@ export function researchRoutes(app: FastifyInstance) {
           }
         }
         if (batch.length === 200) continue
-        const [latest] = await database.select({status:runs.status,sequence:runs.sequence}).from(runs).where(eq(runs.id,id))
+        const [latest] = (await storage.query<{status:string;sequence:number}>('SELECT status,sequence FROM app.runs WHERE id=$1',[id])).rows
         if (!latest || (position >= latest.sequence && !['queued','running'].includes(latest.status))) {
           stream.write('event: end\ndata: {}\n\n')
           break

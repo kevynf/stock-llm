@@ -12,6 +12,16 @@
       "types": "./src/local.ts",
       "stockllm-dev": "./src/local.ts",
       "default": "./dist/local.js"
+    },
+    "./postgres": {
+      "types": "./src/postgres.ts",
+      "stockllm-dev": "./src/postgres.ts",
+      "default": "./dist/postgres.js"
+    },
+    "./sqlite": {
+      "types": "./src/sqlite.ts",
+      "stockllm-dev": "./src/sqlite.ts",
+      "default": "./dist/sqlite.js"
     }
   },
   "scripts": {
@@ -26,6 +36,7 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@types/bun": "1.4.4",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.15.0",
     "drizzle-kit": "0.31.11",

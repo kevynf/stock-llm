@@ -1,36 +1,47 @@
 import type { Diagnostics, RunSummary } from '@stockllm/contracts'
-import { pool } from '@stockllm/database'
+import { storage } from '@stockllm/database'
 import { market } from '../market.js'
 
-const usageTotal = `sum((usage->>'input')::bigint + (usage->>'output')::bigint)::float8`
+function percentile(values:number[], p:number) {
+  if (!values.length) return null
+  const index = (values.length-1)*p
+  const lo = Math.floor(index)
+  return values[lo]+(values[Math.ceil(index)]-values[lo])*(index-lo)
+}
 
 export async function diagnostics(): Promise<Diagnostics> {
-  const [totals, summary, dataModule] = await Promise.all([
-    pool.query(`SELECT count(*)::int AS runs,
-      count(*) FILTER (WHERE status='failed')::int AS failed,
-      count(*) FILTER (WHERE status='queued')::int AS queued,
-      ${usageTotal} AS tokens,
-      (SELECT error FROM app.runs WHERE error IS NOT NULL ORDER BY finished_at DESC LIMIT 1) AS last_error
+  const usage = "CAST(usage->>'input' AS bigint) + CAST(usage->>'output' AS bigint)"
+  const [totals, recent, dataModule] = await Promise.all([
+    storage.query<Pick<Diagnostics,'runs'|'failed'|'queued'|'tokens'|'last_error'>>(`
+      SELECT CAST(count(*) AS int) AS runs,
+        CAST(count(*) FILTER (WHERE status='failed') AS int) AS failed,
+        CAST(count(*) FILTER (WHERE status='queued') AS int) AS queued,
+        CAST(sum(${usage}) AS double precision) AS tokens,
+        (SELECT error FROM app.runs WHERE error IS NOT NULL ORDER BY finished_at DESC LIMIT 1) AS last_error
       FROM app.runs`),
-    pool.query<RunSummary>(`
-      WITH recent AS (
-        SELECT CASE WHEN trial THEN 'trial' WHEN automation_id IS NOT NULL THEN 'automation'
-                    ELSE 'interactive' END AS origin,
-          input->>'data_mode' AS data_mode, status, model, usage,
-          CASE WHEN status='complete' AND decision IS NULL
-               THEN extract(epoch FROM finished_at-created_at) * 1000 END AS duration_ms
-        FROM app.runs WHERE created_at >= now() - interval '30 days'
-      )
-      SELECT origin, data_mode, count(*)::int AS runs,
-        count(*) FILTER (WHERE status='failed')::int AS failed,
-        count(duration_ms)::int AS samples,
-        percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) AS p50_ms,
-        percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_ms,
-        count(usage)::int AS measured,
-        count(*) FILTER (WHERE model IS NOT NULL AND usage IS NULL AND status IN ('complete','failed','cancelled','waiting'))::int AS unreported,
-        ${usageTotal} AS tokens
-      FROM recent GROUP BY origin, data_mode ORDER BY data_mode DESC, origin`),
+    storage.query<Pick<RunSummary,'origin'|'data_mode'|'tokens'> & {
+      status:string; created_at:string; finished_at:string|null; decision:string|null; model:string|null
+    }>(`SELECT CASE WHEN trial THEN 'trial' WHEN automation_id IS NOT NULL THEN 'automation'
+        ELSE 'interactive' END AS origin, input->>'data_mode' AS data_mode, status,model,created_at,finished_at,decision,
+        CAST(${usage} AS double precision) AS tokens FROM app.runs WHERE created_at >= $1
+        ORDER BY data_mode DESC,origin`,[new Date(Date.now()-30*86400000).toISOString()]),
     market.query('health',{}).then(() => true, () => false),
   ])
-  return {...totals.rows[0], database:true, data_module:dataModule, summary:summary.rows}
+  const groups = new Map<string,typeof recent.rows>()
+  for (const row of recent.rows) {
+    const key = row.origin+row.data_mode
+    if (!groups.has(key)) groups.set(key,[])
+    groups.get(key)!.push(row)
+  }
+  const summary = Array.from(groups.values(),rows=>{
+    const times = rows.flatMap(r=>r.status==='complete' && !r.decision && r.finished_at
+      ? [new Date(r.finished_at).getTime()-new Date(r.created_at).getTime()] : []).sort((a,b)=>a-b)
+    const measured = rows.filter(r=>r.tokens!==null)
+    return {origin:rows[0].origin,data_mode:rows[0].data_mode,runs:rows.length,
+      failed:rows.filter(r=>r.status==='failed').length,samples:times.length,
+      p50_ms:percentile(times,0.5),p95_ms:percentile(times,0.95),measured:measured.length,
+      unreported:rows.filter(r=>r.model && r.tokens===null && !['queued','running'].includes(r.status)).length,
+      tokens:measured.length ? measured.reduce((total,r)=>total+(r.tokens ?? 0),0) : null}
+  })
+  return {...totals.rows[0], database:true, data_module:dataModule, summary}
 }

@@ -32,7 +32,7 @@ const embeddingResponse = z.object({
 })
 
 export async function embeddings(config: NonNullable<ReturnType<typeof embeddingConfig>>, texts: string[]) {
-  const vectors: string[] = []
+  const vectors: number[][] = []
   let dimensions = 0
   let size = 0
   const signal = AbortSignal.timeout(texts.length === 1 ? 8_000 : 45_000)
@@ -54,7 +54,7 @@ export async function embeddings(config: NonNullable<ReturnType<typeof embedding
         const vector = JSON.stringify(embedding)
         size += vector.length
         if (size > 64 * 1024 * 1024) throw new Error()
-        vectors.push(vector)
+        vectors.push(embedding)
       }
     }
     return vectors
