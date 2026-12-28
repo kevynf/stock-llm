@@ -21,6 +21,7 @@ $metadata = Get-Content -Raw "$root/app/Resources/version.json" | ConvertFrom-Js
 if ("v$($metadata.version)" -cne $env:TAG -or (Test-Path "$root/workspace")) { throw 'Unexpected version or workspace' }
 
 $verify = {
+  param([ValidateSet('portable','installed')][string]$Edition)
   $ErrorActionPreference = 'Stop'
   $work = (Get-Location).Path
   $root = Join-Path $work 'StockLLM'
@@ -32,17 +33,22 @@ $verify = {
   $env:STOCKLLM_DESKTOP_CHECK = '1'
   $env:STOCKLLM_CHECK_VERSION = (Get-Content -Raw "$root/app/Resources/version.json" | ConvertFrom-Json).version
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-  Push-Location "$root/app/Resources/app/runtime/apps/server"
-  try {
-    & "$root/app/bin/bun.exe" -e 'await Promise.all([import("@earendil-works/pi-coding-agent"),import("@earendil-works/pi-ai"),import("@earendil-works/pi-mcp"),import("typebox")])'
-    if ($LASTEXITCODE -ne 0) { throw 'Packaged Agent dependencies failed to load' }
-  } finally {
-    Pop-Location
-  }
   function Confirm-DesktopLifecycle([string]$directory, [string]$workspace) {
     if (Test-Path $workspace) { throw "Expected a fresh workspace for $directory" }
-    $entry = Start-Process "$directory/StockLLM.exe" -WorkingDirectory $directory -WindowStyle Hidden -PassThru
-    if (!$entry.WaitForExit(180000) -or $entry.ExitCode -ne 0) { throw "Desktop failed in $directory with exit code $($entry.ExitCode)" }
+    Push-Location "$directory/app/Resources/app/runtime/apps/server"
+    try {
+      & "$directory/app/bin/bun.exe" -e 'await Promise.all([import("@earendil-works/pi-coding-agent"),import("@earendil-works/pi-ai"),import("@earendil-works/pi-mcp"),import("typebox")])'
+      if ($LASTEXITCODE -ne 0) { throw 'Packaged Agent dependencies failed to load' }
+    } finally {
+      Pop-Location
+    }
+    Write-Host "Starting $directory"
+    $entry = Start-Process "$directory/StockLLM.exe" -WorkingDirectory $directory -WindowStyle Hidden -PassThru -RedirectStandardError "$directory/startup.err" -RedirectStandardOutput "$directory/startup.out"
+    if (!$entry.WaitForExit(180000)) { throw "Desktop timed out in $directory" }
+    if ($entry.ExitCode -ne 0) {
+      Get-ChildItem "$workspace/data" -ErrorAction SilentlyContinue | Select-Object Name,Length | Out-Host
+      throw "Desktop failed in $directory with exit code $($entry.ExitCode)"
+    }
     if ((Get-Content -Raw "$workspace/startup.ok") -cne $env:STOCKLLM_CHECK_VERSION) {
       throw 'WebView2 did not confirm the UI and API version'
     }
@@ -58,8 +64,13 @@ $verify = {
       if ((Get-Item "$workspace/data/$name").Length -eq 0) { throw "Empty SQLite database $name" }
     }
     if (Test-Path "$workspace/data/pgdata") { throw 'Desktop unexpectedly created PostgreSQL data' }
+    Write-Host "Verified WebView2, API, SQLite and shutdown in $directory"
   }
-  Confirm-DesktopLifecycle $root "$root/workspace"
+  if ($Edition -eq 'portable') {
+    Confirm-DesktopLifecycle $root "$root/workspace"
+    Set-Content -LiteralPath "$work/result.txt" -Value 'verified'
+    return
+  }
   $installed = Join-Path $work 'installed'
   $setup = Start-Process "$work/installer.exe" -WindowStyle Hidden -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=$installed"
   if (!$setup.WaitForExit(240000) -or $setup.ExitCode -ne 0) { throw 'Installation failed' }
@@ -77,10 +88,16 @@ $verify = {
   Set-Content -LiteralPath "$work/result.txt" -Value 'verified'
 }
 $verify.ToString() | Set-Content "$work/verify.ps1"
-$process = Start-Process "$PSHOME/pwsh.exe" -Credential $credential -LoadUserProfile -WorkingDirectory $work -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile','-NonInteractive','-File','verify.ps1' -RedirectStandardError "$work/errors.log"
+$edition = $env:EDITION
+if ($edition -notin 'portable','installed') { throw 'Expected a Windows edition' }
+$process = Start-Process "$PSHOME/pwsh.exe" -Credential $credential -LoadUserProfile -WorkingDirectory $work -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile','-NonInteractive','-File','verify.ps1',$edition -RedirectStandardError "$work/errors.log" -RedirectStandardOutput "$work/progress.log"
 if (!$process.WaitForExit(750000)) { throw 'Windows verification timed out' }
 $process.WaitForExit()
+Get-Content "$work/progress.log"
 if ($process.ExitCode -ne 0 -or !(Test-Path "$work/result.txt") -or (Get-Content "$work/result.txt") -ne 'verified') {
-  Get-Content "$work/errors.log","$root/app/bin/app.log" -Tail 12 -ErrorAction SilentlyContinue
+  Get-Content "$work/errors.log" -Tail 16 -ErrorAction SilentlyContinue
+  foreach ($directory in $root,"$work/installed") {
+    Get-Content "$directory/app/bin/app.log","$directory/startup.err","$directory/startup.out" -Tail 12 -ErrorAction SilentlyContinue
+  }
   throw 'Windows verification failed'
 }

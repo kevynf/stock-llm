@@ -37,7 +37,7 @@ cmake --build apps/desktop/build/launcher --config Release
 
 [GitHub Actions](.github/workflows/ci.yml) builds the portable ZIP and single-file EXE installer from the same application files.
 
-In **Actions → CI → Run workflow**, select `verify` and leave `tag` and `stage_run` blank. CI checks both editions on a separate Windows runner. Download `StockLLM-Windows-x64` from the run page. This mode creates no tag or draft release.
+In **Actions → CI → Run workflow**, select `verify` and leave `tag` and `stage_run` blank. CI checks each edition on its own Windows runner. Download `StockLLM-Windows-x64` from the run page. This mode creates no tag or draft release.
 
 ## Releases
 
@@ -60,7 +60,7 @@ notes=$(node scripts/version.mjs notes "$TAG") &&
   git push origin "refs/tags/$TAG"
 ```
 
-A new tag stages a draft only. CI uploads the portable ZIP, installer EXE and their SHA-256 files. A separate Windows runner verifies both downloads, startup, UI, API and shutdown. It also checks that uninstalling preserves the workspace. Rerun failed jobs only. Investigate mismatches without replacing assets.
+A new tag stages a draft only. CI uploads the portable ZIP, installer EXE and their SHA-256 files. Separate Windows runners verify downloads, startup, UI, API and shutdown. The installer job also checks that uninstalling preserves the workspace. Rerun failed jobs only. Investigate mismatches without replacing assets.
 
 ### Publish
 

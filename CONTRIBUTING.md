@@ -37,7 +37,7 @@ cmake --build apps/desktop/build/launcher --config Release
 
 [GitHub Actions](.github/workflows/ci.yml) 使用同一份程序文件生成便携 ZIP 和单文件安装 EXE。
 
-在 **Actions → CI → Run workflow** 选择 `verify`，留空 `tag` 和 `stage_run`。CI 会在独立的 Windows 环境验收两种版本。可从运行页面下载 `StockLLM-Windows-x64`，此流程不会创建标签或发布草稿。
+在 **Actions → CI → Run workflow** 选择 `verify`，留空 `tag` 和 `stage_run`。CI 会为每种版本分配独立的 Windows 环境进行验收。可从运行页面下载 `StockLLM-Windows-x64`，此流程不会创建标签或发布草稿。
 
 ## 发布
 
@@ -60,7 +60,7 @@ notes=$(node scripts/version.mjs notes "$TAG") &&
   git push origin "refs/tags/$TAG"
 ```
 
-推送新标签只创建草稿。CI 上传便携 ZIP、安装 EXE 和各自的 SHA-256 校验文件。独立 Windows runner 下载并校验两种发行物，检查启动、界面、API 和退出，再确认卸载后保留工作区。失败时仅重跑失败的任务。摘要或附件不一致时停止并排查，不覆盖已有附件。
+推送新标签只创建草稿。CI 上传便携 ZIP、安装 EXE 和各自的 SHA-256 校验文件。两台 Windows runner 分别校验下载文件、启动、界面、API 和退出。安装版还需确认卸载后保留工作区。失败时仅重跑失败的任务。摘要或附件不一致时停止并排查，不覆盖已有附件。
 
 ### 公开发布
 

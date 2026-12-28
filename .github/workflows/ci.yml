@@ -264,6 +264,10 @@ jobs:
       !cancelled() && github.event_name == 'workflow_dispatch' && inputs.mode == 'verify' &&
       needs.desktop.result == 'success'
     needs: desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [portable, installed]
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -281,6 +285,7 @@ jobs:
       - name: Verify Windows artifacts
         env:
           RUNNER_KIND: ${{ runner.environment }}
+          EDITION: ${{ matrix.edition }}
         run: |
           $prefix = "StockLLM-$($env:TAG.Substring(1))-win-x64"
           Copy-Item "payload/$prefix-portable.zip" portable.zip
@@ -323,8 +328,12 @@ jobs:
           SETUP_SHA: ${{ needs.desktop.outputs.setup_sha }}
         run: bash scripts/ci-stage-release.sh stage
 
-  smoke:
+  smoke-windows:
     needs: [desktop, stage, version]
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [portable, installed]
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
@@ -337,8 +346,6 @@ jobs:
       SETUP_ID: ${{ needs.stage.outputs.setup_id }}
       SETUP_CHECK_ID: ${{ needs.stage.outputs.setup_check_id }}
       CHECK_ID: ${{ needs.stage.outputs.check_id }}
-      RELEASE_ID: ${{ needs.stage.outputs.release_id }}
-      TAG_OBJECT: ${{ needs.version.outputs.object }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -358,8 +365,25 @@ jobs:
       - name: Verify portable and installed startup, UI, API and shutdown
         env:
           RUNNER_KIND: ${{ runner.environment }}
+          EDITION: ${{ matrix.edition }}
         run: ./scripts/ci-smoke-windows.ps1
+
+  smoke:
+    needs: [desktop, stage, version, smoke-windows]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      ZIP_SHA: ${{ needs.desktop.outputs.sha }}
+      SETUP_SHA: ${{ needs.desktop.outputs.setup_sha }}
+      ZIP_ID: ${{ needs.stage.outputs.zip_id }}
+      SETUP_ID: ${{ needs.stage.outputs.setup_id }}
+      SETUP_CHECK_ID: ${{ needs.stage.outputs.setup_check_id }}
+      CHECK_ID: ${{ needs.stage.outputs.check_id }}
+      RELEASE_ID: ${{ needs.stage.outputs.release_id }}
+      TAG_OBJECT: ${{ needs.version.outputs.object }}
+    steps:
       - name: Record the verified draft
+        shell: pwsh
         run: |
           @{
             tag=$env:TAG; commit=$env:GITHUB_SHA; object=$env:TAG_OBJECT
