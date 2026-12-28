@@ -37,6 +37,8 @@ cmake --build apps/desktop/build/launcher --config Release
 
 [GitHub Actions](.github/workflows/ci.yml) builds the portable ZIP and single-file EXE installer from the same application files.
 
+In **Actions → CI → Run workflow**, select `verify` and leave `tag` and `stage_run` blank. CI checks both editions on a separate Windows runner. Download `StockLLM-Windows-x64` from the run page. This mode creates no tag or draft release.
+
 ## Releases
 
 Proceed only when a release is explicitly requested. Check the working tree, intended commit, local and remote tags, and [Releases](https://github.com/kevynf/stock-llm/releases). Never move a published tag.
@@ -62,7 +64,7 @@ A new tag stages a draft only. CI uploads the portable ZIP, installer EXE and th
 
 ### Publish
 
-Review the draft and verification results. In **Actions → CI → Run workflow**, select `main`, enter the exact `tag` and the successful tag push run ID in `stage_run`. This publishes the verified draft. Missing or expired verification records block publication.
+Review the draft and verification results. In **Actions → CI → Run workflow**, select the `main` branch and `publish` mode, then enter the exact `tag` and the successful tag push run ID in `stage_run`. This publishes the verified draft. Missing or expired verification records block publication.
 
 ## License
 

@@ -37,6 +37,8 @@ cmake --build apps/desktop/build/launcher --config Release
 
 [GitHub Actions](.github/workflows/ci.yml) 使用同一份程序文件生成便携 ZIP 和单文件安装 EXE。
 
+在 **Actions → CI → Run workflow** 选择 `verify`，留空 `tag` 和 `stage_run`。CI 会在独立的 Windows 环境验收两种版本。可从运行页面下载 `StockLLM-Windows-x64`，此流程不会创建标签或发布草稿。
+
 ## 发布
 
 仅在明确要求发布时操作。先确认工作区干净、目标提交正确，检查本地与远端标签和 [Releases](https://github.com/kevynf/stock-llm/releases)。已发布的标签不可移动。
@@ -62,7 +64,7 @@ notes=$(node scripts/version.mjs notes "$TAG") &&
 
 ### 公开发布
 
-核对草稿和验收结果。在 **Actions → CI → Run workflow** 选择 `main`，填写标签 `tag` 和成功的标签推送运行编号 `stage_run`。此操作会公开已验收的草稿。验收记录缺失或过期时不能发布。
+核对草稿和验收结果。在 **Actions → CI → Run workflow** 选择 `main` 分支和 `publish` 模式，填写标签 `tag` 和成功的标签推送运行编号 `stage_run`。此操作会公开已验收的草稿。验收记录缺失或过期时不能发布。
 
 ## 许可证
 

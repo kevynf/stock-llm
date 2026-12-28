@@ -7,13 +7,17 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      tag:
-        description: Exact annotated tag of the verified draft to publish
+      mode:
+        description: Windows verification or publication
         required: true
+        type: choice
+        default: verify
+        options: [verify, publish]
+      tag:
+        description: Publish only — exact annotated tag
         type: string
       stage_run:
-        description: Successful tag push run ID shown on the Actions page
-        required: true
+        description: Publish only — successful tag push run ID
         type: string
 
 concurrency:
@@ -105,10 +109,14 @@ jobs:
           echo "object=$object" >> "$GITHUB_OUTPUT"
 
   desktop:
+    if: >-
+      !cancelled() && needs.test.result == 'success' && needs.dev-environment.result == 'success' &&
+      (needs.version.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'verify'))
     needs: [test, dev-environment, version]
     outputs:
       sha: ${{ steps.package.outputs.sha }}
       setup_sha: ${{ steps.package.outputs.setup_sha }}
+      version: ${{ steps.package.outputs.version }}
     runs-on: windows-latest
     env:
       RELEASE_TAG: ${{ github.ref_name }}
@@ -128,6 +136,7 @@ jobs:
       - run: pnpm --dir apps/desktop exec electrobun sync
       - run: pnpm desktop:check
       - name: Prepare release notes and application version
+        if: github.event_name == 'push'
         shell: pwsh
         run: |
           node scripts/version.mjs notes "$env:RELEASE_TAG" > RELEASE.md
@@ -158,7 +167,9 @@ jobs:
         shell: pwsh
         run: |
           $metadata = Get-Content -Raw -LiteralPath apps/desktop/artifacts/stable-win-x64-update.json | ConvertFrom-Json
-          if ("v$($metadata.version)" -cne $env:RELEASE_TAG) { throw "Version mismatch" }
+          $expected = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($metadata.version -cne $expected -or ($env:GITHUB_EVENT_NAME -eq 'push' -and "v$expected" -cne $env:RELEASE_TAG)) { throw "Version mismatch" }
+          "version=$expected" >> $env:GITHUB_OUTPUT
           $stage = New-Item -ItemType Directory "$env:RUNNER_TEMP/portable"
           $runtime = 'StockLLM/Resources/app/runtime'
           $modules = "$runtime/apps/server/node_modules"
@@ -234,7 +245,7 @@ jobs:
             $key = if ($file -eq $zip) { 'sha' } else { 'setup_sha' }
             "$key=$digest" >> $env:GITHUB_OUTPUT
           }
-          Move-Item -LiteralPath RELEASE.md -Destination apps/desktop/artifacts/RELEASE.md
+          if ($env:GITHUB_EVENT_NAME -eq 'push') { Move-Item -LiteralPath RELEASE.md -Destination apps/desktop/artifacts/RELEASE.md }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: StockLLM-Windows-x64
@@ -248,7 +259,38 @@ jobs:
             apps/desktop/artifacts/RELEASE.md
           if-no-files-found: error
 
+  verify-windows:
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && inputs.mode == 'verify' &&
+      needs.desktop.result == 'success'
+    needs: desktop
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      TAG: v${{ needs.desktop.outputs.version }}
+      ZIP_SHA: ${{ needs.desktop.outputs.sha }}
+      SETUP_SHA: ${{ needs.desktop.outputs.setup_sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: StockLLM-Windows-x64
+          path: payload
+      - name: Verify Windows artifacts
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+        run: |
+          $prefix = "StockLLM-$($env:TAG.Substring(1))-win-x64"
+          Copy-Item "payload/$prefix-portable.zip" portable.zip
+          Copy-Item "payload/$prefix-portable.zip.sha256" checksum.txt
+          Copy-Item "payload/$prefix-setup.exe" installer.exe
+          Copy-Item "payload/$prefix-setup.exe.sha256" installer.sha256
+          ./scripts/ci-smoke-windows.ps1
+
   stage:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [desktop, version]
     runs-on: ubuntu-latest
     permissions:
@@ -305,20 +347,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $zip = "StockLLM-$($env:TAG.Substring(1))-win-x64-portable.zip"
           gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:ZIP_ID" -H 'Accept: application/octet-stream' > portable.zip
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:CHECK_ID" -H 'Accept: application/octet-stream' > checksum.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ((Get-FileHash portable.zip).Hash -ne $env:ZIP_SHA -or
-              (Get-Content -Raw checksum.txt).TrimEnd() -cne "$env:ZIP_SHA  $zip") { throw "Draft verification failed" }
-          $setup = "StockLLM-$($env:TAG.Substring(1))-win-x64-setup.exe"
           gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:SETUP_ID" -H 'Accept: application/octet-stream' > installer.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:SETUP_CHECK_ID" -H 'Accept: application/octet-stream' > installer.sha256
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ((Get-FileHash installer.exe).Hash -ne $env:SETUP_SHA -or
-              (Get-Content -Raw installer.sha256).TrimEnd() -cne "$env:SETUP_SHA  $setup") { throw "Installer verification failed" }
       - name: Verify portable and installed startup, UI, API and shutdown
         env:
           RUNNER_KIND: ${{ runner.environment }}
@@ -339,7 +375,7 @@ jobs:
           overwrite: true
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'publish' && github.ref == 'refs/heads/main'
     needs: [test, dev-environment]
     runs-on: ubuntu-latest
     permissions:

@@ -2,6 +2,11 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_KIND -ne 'github-hosted') {
   throw 'Run only on an isolated GitHub-hosted Windows runner'
 }
+$prefix = "StockLLM-$($env:TAG.Substring(1))-win-x64"
+if ((Get-FileHash portable.zip).Hash -ne $env:ZIP_SHA -or
+    (Get-Content -Raw checksum.txt).TrimEnd() -cne "$env:ZIP_SHA  $prefix-portable.zip") { throw 'Portable checksum mismatch' }
+if ((Get-FileHash installer.exe).Hash -ne $env:SETUP_SHA -or
+    (Get-Content -Raw installer.sha256).TrimEnd() -cne "$env:SETUP_SHA  $prefix-setup.exe") { throw 'Installer checksum mismatch' }
 $work = New-Item -ItemType Directory (Join-Path $env:PUBLIC "StockLLM-$env:GITHUB_RUN_ID")
 $root = Join-Path $work 'StockLLM'
 $password = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
