@@ -1,0 +1,81 @@
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_KIND -ne 'github-hosted') {
+  throw 'Run only on an isolated GitHub-hosted Windows runner'
+}
+$work = New-Item -ItemType Directory (Join-Path $env:PUBLIC "StockLLM-$env:GITHUB_RUN_ID")
+$root = Join-Path $work 'StockLLM'
+$password = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
+$user = New-LocalUser -Name StockLLMRunner -Password $password
+$credential = [pscredential]::new("$env:COMPUTERNAME\$($user.Name)",$password)
+icacls.exe $work.FullName /grant 'StockLLMRunner:(OI)(CI)M'
+if ($LASTEXITCODE) { throw 'Failed to grant access to the isolated workspace' }
+
+Copy-Item -LiteralPath "$PWD/installer.exe" -Destination "$work/installer.exe"
+[IO.Compression.ZipFile]::ExtractToDirectory("$PWD/portable.zip",$work.FullName)
+$metadata = Get-Content -Raw "$root/app/Resources/version.json" | ConvertFrom-Json
+if ("v$($metadata.version)" -cne $env:TAG -or (Test-Path "$root/workspace")) { throw 'Unexpected version or workspace' }
+
+$verify = {
+  $ErrorActionPreference = 'Stop'
+  $work = (Get-Location).Path
+  $root = Join-Path $work 'StockLLM'
+  $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
+  $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+  $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+  $env:TEMP = $env:TMP = (New-Item -ItemType Directory "$work/temp").FullName
+  $env:WEBVIEW2_USER_DATA_FOLDER = "$work/WebView2"
+  $env:STOCKLLM_DESKTOP_CHECK = '1'
+  $env:STOCKLLM_CHECK_VERSION = (Get-Content -Raw "$root/app/Resources/version.json" | ConvertFrom-Json).version
+  $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+  Push-Location "$root/app/Resources/app/runtime/apps/server"
+  try {
+    & "$root/app/bin/bun.exe" -e 'await Promise.all([import("@earendil-works/pi-coding-agent"),import("@earendil-works/pi-ai"),import("@earendil-works/pi-mcp"),import("typebox")])'
+    if ($LASTEXITCODE -ne 0) { throw 'Packaged Agent dependencies failed to load' }
+  } finally {
+    Pop-Location
+  }
+  function Confirm-DesktopLifecycle([string]$directory, [string]$workspace) {
+    if (Test-Path $workspace) { throw "Expected a fresh workspace for $directory" }
+    $entry = Start-Process "$directory/StockLLM.exe" -WorkingDirectory $directory -WindowStyle Hidden -PassThru
+    if (!$entry.WaitForExit(180000) -or $entry.ExitCode -ne 0) { throw "Desktop failed in $directory with exit code $($entry.ExitCode)" }
+    if ((Get-Content -Raw "$workspace/startup.ok") -cne $env:STOCKLLM_CHECK_VERSION) {
+      throw 'WebView2 did not confirm the UI and API version'
+    }
+    $prefix = [IO.Path]::GetFullPath($directory) + '\'
+    foreach ($attempt in 1..20) {
+      $remaining = Get-Process -Name StockLLM,launcher,bun,python -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }
+      if (!$remaining) { break }
+      Start-Sleep -Milliseconds 250
+    }
+    if ($remaining) { throw "Desktop processes still running in $directory" }
+    foreach ($name in 'stockllm.db','market.db') {
+      if ((Get-Item "$workspace/data/$name").Length -eq 0) { throw "Empty SQLite database $name" }
+    }
+    if (Test-Path "$workspace/data/pgdata") { throw 'Desktop unexpectedly created PostgreSQL data' }
+  }
+  Confirm-DesktopLifecycle $root "$root/workspace"
+  $installed = Join-Path $work 'installed'
+  $setup = Start-Process "$work/installer.exe" -WindowStyle Hidden -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=$installed"
+  if (!$setup.WaitForExit(240000) -or $setup.ExitCode -ne 0) { throw 'Installation failed' }
+  if (!(Test-Path "$installed/installed.ini")) { throw 'Missing installation marker' }
+  foreach ($name in 'StockLLM.exe','app/Resources/app/bun/index.js','app/Resources/app/runtime/apps/server/dist/desktop.js') {
+    if ((Get-FileHash "$installed/$name").Hash -ne (Get-FileHash "$root/$name").Hash) { throw "Installer mismatch: $name" }
+  }
+  $env:WEBVIEW2_USER_DATA_FOLDER = "$work/InstalledWebView2"
+  $workspace = "$env:LOCALAPPDATA/StockLLM/workspace"
+  Confirm-DesktopLifecycle $installed $workspace
+  if (Test-Path "$installed/workspace") { throw 'Installed edition wrote data next to the executable' }
+  $remove = Start-Process "$installed/unins000.exe" -WindowStyle Hidden -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+  if (!$remove.WaitForExit(120000) -or $remove.ExitCode -ne 0 -or (Test-Path "$installed/StockLLM.exe") -or
+      !(Test-Path "$workspace/data/stockllm.db")) { throw 'Uninstall or data retention failed' }
+  Set-Content -LiteralPath "$work/result.txt" -Value 'verified'
+}
+$verify.ToString() | Set-Content "$work/verify.ps1"
+$process = Start-Process "$PSHOME/pwsh.exe" -Credential $credential -LoadUserProfile -WorkingDirectory $work -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile','-NonInteractive','-File','verify.ps1' -RedirectStandardError "$work/errors.log"
+if (!$process.WaitForExit(750000)) { throw 'Windows verification timed out' }
+$process.WaitForExit()
+if ($process.ExitCode -ne 0 -or !(Test-Path "$work/result.txt") -or (Get-Content "$work/result.txt") -ne 'verified') {
+  Get-Content "$work/errors.log","$root/app/bin/app.log" -Tail 12 -ErrorAction SilentlyContinue
+  throw 'Windows verification failed'
+}

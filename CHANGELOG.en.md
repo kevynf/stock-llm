@@ -12,6 +12,11 @@
 - **Stock screening** — Review rankings, sample coverage and exclusions. Reuse the strategy for future reviews.
 - **Knowledge and tools** — Search authorized PDFs, Markdown and text files. Extend research methods and tools with Skills and MCP.
 
+### Windows client
+
+- Choose a per-user installer or portable ZIP. Each uses its own SQLite workspace. Uninstalling preserves your data.
+- The client loads the Agent runtime on demand and wakes the worker when a task arrives.
+
 ### Fixed
 
 - Fixed a database shutdown timeout when quitting during a board refresh.

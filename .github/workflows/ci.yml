@@ -7,14 +7,18 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      preview:
-        description: Replace an existing preview from main
-        type: string
+      tag:
+        description: Exact annotated tag of the verified draft to publish
         required: true
-      notes_only:
-        description: Update only the release notes for a preview already tagged at main
-        type: boolean
-        default: false
+        type: string
+      stage_run:
+        description: Successful tag push run ID shown on the Actions page
+        required: true
+        type: string
+
+concurrency:
+  group: stockllm-${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -30,7 +34,9 @@ jobs:
       STOCKLLM_APP_DB_PASSWORD: ci-app
       STOCKLLM_MARKET_DB_PASSWORD: ci-market
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
       - name: Start the development stack and check the workbench and API
         run: docker compose up --build --detach --wait --wait-timeout 240
       - name: Show startup diagnostics
@@ -43,20 +49,19 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
           version: 12.21.0
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "26"
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Validate release history
         run: pnpm version:check
-      - name: Validate release tag
-        if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-        run: node scripts/version.mjs notes "$GITHUB_REF_NAME" > /dev/null
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - name: Validate production, development and debug configuration
@@ -70,46 +75,51 @@ jobs:
           STOCKLLM_MARKET_DB_PASSWORD: validate-market
       - run: pnpm build
 
-  preview-notes:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.notes_only
-    needs: [test, dev-environment]
+  version:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      object: ${{ steps.tag.outputs.object }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "26"
-      - name: Refresh preview notes without replacing binaries
+      - id: tag
+        name: Verify new annotated tag and generated notes
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.preview }}
+          CREATED: ${{ github.event.created }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]
-          node scripts/version.mjs notes "$TAG" > RELEASE.md
-          test -s RELEASE.md
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          gh release view "$TAG" --json isDraft,isPrerelease | jq -e '.isPrerelease and (.isDraft | not)'
-          gh release edit "$TAG" --notes-file RELEASE.md
+          [[ "$CREATED" == true ]] || { echo "Published tags must not move"; exit 1; }
+          tag="$GITHUB_REF_NAME"
+          node scripts/version.mjs notes "$tag" > "$RUNNER_TEMP/notes"
+          object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq 'select(.object.type=="tag") | .object.sha')
+          [[ "$object" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" | jq -e \
+            --arg sha "$GITHUB_SHA" --arg tag "$tag" --rawfile notes "$RUNNER_TEMP/notes" '
+            .tag == $tag and .object.type == "commit" and .object.sha == $sha and
+            (.message | gsub("\r\n";"\n") | sub("\n+$";"")) == ($notes | sub("\n+$";""))'
+          echo "object=$object" >> "$GITHUB_OUTPUT"
 
   desktop:
-    if: >-
-      (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.notes_only)
-    needs: [test, dev-environment]
+    needs: [test, dev-environment, version]
+    outputs:
+      sha: ${{ steps.package.outputs.sha }}
+      setup_sha: ${{ steps.package.outputs.setup_sha }}
     runs-on: windows-latest
     env:
-      RELEASE_TAG: ${{ inputs.preview || github.ref_name }}
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
           version: 12.21.0
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "26"
           cache: pnpm
@@ -120,7 +130,6 @@ jobs:
       - name: Prepare release notes and application version
         shell: pwsh
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$') { throw "Expected a preview tag" }
           node scripts/version.mjs notes "$env:RELEASE_TAG" > RELEASE.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($env:RELEASE_TAG -like '*-dev.*') {
@@ -129,12 +138,12 @@ jobs:
       - run: pnpm build
       - name: Deploy production server dependencies
         run: pnpm --filter stockllm-server deploy --prod --frozen-lockfile --ignore-scripts --node-linker=hoisted apps/desktop/dist/server
-      - uses: mamba-org/setup-micromamba@v3
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39
         with:
           init-shell: none
       - name: Resolve Windows runtime
         run: micromamba create --yes -p apps/desktop/dist/runtime -f apps/desktop/environment.yml
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - name: Install market and document plugins
         run: uv pip install --python apps/desktop/dist/runtime/python.exe --target apps/desktop/dist/sdk --no-build -r plugins/python/requirements.txt
       - name: Package Windows workbench
@@ -144,13 +153,30 @@ jobs:
           cmake -S apps/desktop/launcher -B apps/desktop/build/launcher -A x64
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build apps/desktop/build/launcher --config Release
-      - name: Package portable application
+      - id: package
+        name: Package Windows installer and portable application
         shell: pwsh
         run: |
           $metadata = Get-Content -Raw -LiteralPath apps/desktop/artifacts/stable-win-x64-update.json | ConvertFrom-Json
           if ("v$($metadata.version)" -cne $env:RELEASE_TAG) { throw "Version mismatch" }
           $stage = New-Item -ItemType Directory "$env:RUNNER_TEMP/portable"
-          & "$env:SystemRoot/System32/tar.exe" -xf apps/desktop/artifacts/stable-win-x64-StockLLM.tar.zst -C $stage.FullName --exclude StockLLM/Resources/uninstall
+          $runtime = 'StockLLM/Resources/app/runtime'
+          $modules = "$runtime/apps/server/node_modules"
+          $exclude = @(
+            '--exclude', 'StockLLM/Resources/uninstall',
+            '--exclude', "$runtime/Lib/site-packages/numpy/*/tests",
+            '--exclude', "$modules/pino/test",
+            '--exclude', "$modules/pino-*/test",
+            '--exclude', "$modules/sonic-boom/test",
+            '--exclude', "$modules/thread-stream/test",
+            '--exclude', "$modules/@modelcontextprotocol/sdk/dist/*/examples",
+            '--exclude', "$modules/@earendil-works/pi-coding-agent/examples"
+          )
+          $pi = Get-Content -Raw apps/desktop/dist/server/node_modules/@earendil-works/pi-coding-agent/package.json | ConvertFrom-Json
+          if ($pi.version -eq '1.10.0' -and $pi.exports.'.'.import -eq './dist/index.js') {
+            $exclude += '--exclude', "$modules/@earendil-works/pi-coding-agent/dist/bundle"
+          }
+          & "$env:SystemRoot/System32/tar.exe" -xf apps/desktop/artifacts/stable-win-x64-StockLLM.tar.zst -C $stage.FullName @exclude
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $root = Join-Path $stage 'StockLLM'
           $version = Get-Content -Raw "$root/Resources/version.json" | ConvertFrom-Json
@@ -159,62 +185,215 @@ jobs:
           Move-Item -LiteralPath "$root/bin","$root/Resources" -Destination $app.FullName
           Copy-Item apps/desktop/build/launcher/Release/StockLLM.exe $root
           $zip = "$PWD/apps/desktop/artifacts/StockLLM-$($version.version)-win-x64-portable.zip"
-          [IO.Compression.ZipFile]::CreateFromDirectory($stage.FullName,$zip)
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage.FullName,$zip,[IO.Compression.CompressionLevel]::SmallestSize,$false)
           $archive = [IO.Compression.ZipFile]::OpenRead($zip)
           try {
+            $sizes = @{}
+            foreach ($entry in $archive.Entries) {
+              $part = switch -Regex ($entry.FullName) {
+                '/bin/bun\.exe$' { 'Bun'; break }
+                '/runtime/(Lib/|DLLs/|python[^/]*$)' { 'Python and plugins'; break }
+                '/runtime/Library/' { 'Python shared libraries'; break }
+                '/runtime/apps/server/' { 'Server'; break }
+                '/runtime/apps/web/' { 'Web'; break }
+                default { 'Desktop and other files' }
+              }
+              $sizes[$part] += $entry.Length
+            }
+            $total = ($archive.Entries | Measure-Object Length -Sum).Sum
+            "### Portable ZIP · {0:N2} MiB compressed · {1:N2} MiB extracted" -f ((Get-Item $zip).Length/1MB),($total/1MB) >> $env:GITHUB_STEP_SUMMARY
+            $sizes.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object {
+              "- {0}: {1:N2} MiB" -f $_.Key,($_.Value/1MB) >> $env:GITHUB_STEP_SUMMARY
+            }
             if (!$archive.GetEntry('StockLLM/StockLLM.exe')) { throw "Missing Windows entry point" }
+            $sdk = "StockLLM/app/Resources/app/runtime/apps/server/node_modules/@earendil-works"
+            foreach ($file in 'pi-coding-agent/dist/index.js','pi-ai/dist/index.js','pi-mcp/dist/index.js','pi-codemode/dist/runtime/worker.js') {
+              if (!$archive.GetEntry("$sdk/$file")) { throw "Missing Agent dependency: $file" }
+            }
+            if (!($archive.Entries.FullName -match '/apps/server/dist/chunk-[^/]+\.js$')) { throw "Missing desktop service chunks" }
+            if ($archive.Entries.FullName -match '/(node_modules/(fastify|@stockllm)|numpy/[^/]+/tests)/') { throw "Unexpected development files" }
+            if ($archive.Entries.FullName -match '/(postgres|pg_ctl|initdb)\.exe$|/vector\.dll$|/node_modules/(pg|pg-[^/]+|pgpass|postgres-[^/]+|drizzle-orm)/|/(stockllm|market)\.db($|-)|/apps/server/dist/main\.js$') { throw "Unexpected PostgreSQL or local database files" }
             if ($archive.Entries.FullName -match '^StockLLM/(workspace/|app/Resources/uninstall$)|(^|/)\.installer/|/auth\.json(\..*)?$|/database\.env$|/StockLLM-Setup\.exe$') { throw "Unexpected installer or user data" }
-            foreach ($file in 'bin/launcher.exe','bin/bun.exe','Resources/app/bun/index.js','Resources/app/runtime/apps/web/dist/index.html','Resources/app/runtime/apps/server/dist/main.js','Resources/app/runtime/Library/bin/postgres.exe','Resources/app/runtime/Library/lib/vector.dll','Resources/app/runtime/python.exe','Resources/app/runtime/plugins/python/worker.py','Resources/app/runtime/Lib/site-packages/akshare/__init__.py','Resources/app/runtime/Lib/site-packages/baostock/__init__.py','Resources/app/runtime/Lib/site-packages/pypdf/__init__.py') {
+            foreach ($file in 'bin/launcher.exe','bin/bun.exe','Resources/app/bun/index.js','Resources/app/runtime/apps/web/dist/index.html','Resources/app/runtime/apps/server/dist/desktop.js','Resources/app/runtime/python.exe','Resources/app/runtime/plugins/python/worker.py','Resources/app/runtime/Lib/site-packages/akshare/__init__.py','Resources/app/runtime/Lib/site-packages/baostock/__init__.py','Resources/app/runtime/Lib/site-packages/pypdf/__init__.py') {
               if (!$archive.GetEntry("StockLLM/app/$file")) { throw "Missing $file" }
             }
           } finally {
             $archive.Dispose()
           }
+          $compiler = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (!$compiler) {
+            $compiler = Get-ChildItem "${env:ProgramFiles(x86)}/Inno Setup */ISCC.exe","$env:ProgramFiles/Inno Setup */ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (!$compiler) { throw 'Inno Setup compiler required' }
+          & $compiler /Q "/DAppVersion=$($version.version)" "/DSourceRoot=$root" apps/desktop/setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = "$PWD/apps/desktop/artifacts/StockLLM-$($version.version)-win-x64-setup.exe"
+          foreach ($file in $zip,$setup) {
+            $digest = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$digest  $([IO.Path]::GetFileName($file))`n" | Set-Content "$file.sha256" -NoNewline -Encoding ascii
+            $key = if ($file -eq $zip) { 'sha' } else { 'setup_sha' }
+            "$key=$digest" >> $env:GITHUB_OUTPUT
+          }
           Move-Item -LiteralPath RELEASE.md -Destination apps/desktop/artifacts/RELEASE.md
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: StockLLM-Windows-x64
+          overwrite: true
+          compression-level: 0
           path: |
             apps/desktop/artifacts/StockLLM-*-win-x64-portable.zip
+            apps/desktop/artifacts/StockLLM-*-win-x64-portable.zip.sha256
+            apps/desktop/artifacts/StockLLM-*-win-x64-setup.exe
+            apps/desktop/artifacts/StockLLM-*-win-x64-setup.exe.sha256
             apps/desktop/artifacts/RELEASE.md
           if-no-files-found: error
 
-  release:
-    needs: desktop
+  stage:
+    needs: [desktop, version]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+      zip_id: ${{ steps.draft.outputs.zip_id }}
+      setup_id: ${{ steps.draft.outputs.setup_id }}
+      setup_check_id: ${{ steps.draft.outputs.setup_check_id }}
+      check_id: ${{ steps.draft.outputs.check_id }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: "26"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: StockLLM-Windows-x64
-      - name: Publish the tagged build
+          path: payload
+      - id: draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.preview || github.ref_name }}
+          TAG: ${{ github.ref_name }}
+          TAG_OBJECT: ${{ needs.version.outputs.object }}
+          COMMIT: ${{ github.sha }}
+          ZIP_SHA: ${{ needs.desktop.outputs.sha }}
+          SETUP_SHA: ${{ needs.desktop.outputs.setup_sha }}
+        run: bash scripts/ci-stage-release.sh stage
+
+  smoke:
+    needs: [desktop, stage, version]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      ZIP_SHA: ${{ needs.desktop.outputs.sha }}
+      SETUP_SHA: ${{ needs.desktop.outputs.setup_sha }}
+      ZIP_ID: ${{ needs.stage.outputs.zip_id }}
+      SETUP_ID: ${{ needs.stage.outputs.setup_id }}
+      SETUP_CHECK_ID: ${{ needs.stage.outputs.setup_check_id }}
+      CHECK_ID: ${{ needs.stage.outputs.check_id }}
+      RELEASE_ID: ${{ needs.stage.outputs.release_id }}
+      TAG_OBJECT: ${{ needs.version.outputs.object }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Download draft assets by ID
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          test -s RELEASE.md
-          zip="StockLLM-${TAG#v}-win-x64-portable.zip"
-          test -s "$zip"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]
-            gh release view "$TAG" --json isDraft,isPrerelease,assets > release.json
-            jq -e '.isPrerelease and (.isDraft | not)' release.json
-            test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
-            gh release upload "$TAG" "$zip" --clobber
-            digest=$(sha256sum "$zip" | cut -d ' ' -f1)
-            gh release view "$TAG" --json assets | jq -e --arg name "$zip" --arg hash "sha256:$digest" '.assets[] | select(.name==$name and .state=="uploaded" and .digest==$hash)'
-            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true --silent
-            gh release edit "$TAG" --notes-file RELEASE.md
-            if jq -e '.assets[] | select(.name=="win-x64-StockLLM-Setup.zip")' release.json >/dev/null; then
-              gh release delete-asset "$TAG" win-x64-StockLLM-Setup.zip --yes
-            fi
-            exit 0
-          fi
-          tag_sha=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
-          test "$tag_sha" = "$GITHUB_SHA"
-          flags=()
-          if [[ "$GITHUB_REF_NAME" == *-dev.* ]]; then flags+=(--prerelease --latest=false); fi
-          gh release create "$TAG" "${flags[@]}" "$zip" \
-            --verify-tag --title "StockLLM $GITHUB_REF_NAME" --notes-file RELEASE.md
+          $zip = "StockLLM-$($env:TAG.Substring(1))-win-x64-portable.zip"
+          gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:ZIP_ID" -H 'Accept: application/octet-stream' > portable.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:CHECK_ID" -H 'Accept: application/octet-stream' > checksum.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash portable.zip).Hash -ne $env:ZIP_SHA -or
+              (Get-Content -Raw checksum.txt).TrimEnd() -cne "$env:ZIP_SHA  $zip") { throw "Draft verification failed" }
+          $setup = "StockLLM-$($env:TAG.Substring(1))-win-x64-setup.exe"
+          gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:SETUP_ID" -H 'Accept: application/octet-stream' > installer.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:SETUP_CHECK_ID" -H 'Accept: application/octet-stream' > installer.sha256
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash installer.exe).Hash -ne $env:SETUP_SHA -or
+              (Get-Content -Raw installer.sha256).TrimEnd() -cne "$env:SETUP_SHA  $setup") { throw "Installer verification failed" }
+      - name: Verify portable and installed startup, UI, API and shutdown
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+        run: ./scripts/ci-smoke-windows.ps1
+      - name: Record the verified draft
+        run: |
+          @{
+            tag=$env:TAG; commit=$env:GITHUB_SHA; object=$env:TAG_OBJECT
+            release_id=$env:RELEASE_ID; zip_id=$env:ZIP_ID; check_id=$env:CHECK_ID
+            setup_id=$env:SETUP_ID; setup_check_id=$env:SETUP_CHECK_ID; setup_sha=$env:SETUP_SHA
+            sha=$env:ZIP_SHA; run=$env:GITHUB_RUN_ID
+          } | ConvertTo-Json > verified.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-draft
+          path: verified.json
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [test, dev-environment]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      RUN_ID: ${{ inputs.stage_run }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: "26"
+      - name: Require a successful tag workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-dev\.[1-9][0-9]*)?$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg tag "$TAG" --arg repo "$GITHUB_REPOSITORY" '
+            .event == "push" and .head_branch == $tag and .head_repository.full_name == $repo and
+            .path == ".github/workflows/ci.yml" and .conclusion == "success"' run.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" |
+            jq -e '[.[].jobs[] | select(.conclusion == "success") | .name] as $passed |
+              (["test", "dev-environment", "version", "desktop", "stage", "smoke"] - $passed) == []'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-draft
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.stage_run }}
+          path: receipt
+      - name: Verify receipt and publish the exact draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          COMMIT=$(jq -er .head_sha run.json)
+          jq -e --arg tag "$TAG" --arg sha "$COMMIT" --arg run "$RUN_ID" '
+            .tag == $tag and .commit == $sha and .run == $run' receipt/verified.json
+          TAG_OBJECT=$(jq -er .object receipt/verified.json)
+          RELEASE_ID=$(jq -er .release_id receipt/verified.json)
+          ZIP_ID=$(jq -er .zip_id receipt/verified.json)
+          CHECK_ID=$(jq -er .check_id receipt/verified.json)
+          ZIP_SHA=$(jq -er .sha receipt/verified.json)
+          SETUP_ID=$(jq -er .setup_id receipt/verified.json)
+          SETUP_CHECK_ID=$(jq -er .setup_check_id receipt/verified.json)
+          SETUP_SHA=$(jq -er .setup_sha receipt/verified.json)
+          export COMMIT TAG_OBJECT RELEASE_ID ZIP_ID CHECK_ID ZIP_SHA SETUP_ID SETUP_CHECK_ID SETUP_SHA
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha | grep -Fx "$COMMIT"
+          for file in CHANGELOG.md CHANGELOG.en.md package.json; do
+            gh api "repos/$GH_REPO/contents/$file?ref=$COMMIT" -H 'Accept: application/vnd.github.raw+json' > "$file"
+          done
+          bash scripts/ci-stage-release.sh publish

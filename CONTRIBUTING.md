@@ -19,9 +19,11 @@
 
 ## 桌面开发与打包
 
-运行 `pnpm desktop` 打开开发客户端。首次检查前运行 `pnpm --dir apps/desktop exec electrobun sync` 准备 SDK，再运行 `pnpm desktop:check`。
+运行 `pnpm desktop` 启动开发客户端。它使用 Bun 和独立的 `.stockllm-desktop/` 工作区，无需提前启动 `pnpm dev` 或 PostgreSQL。
 
-在干净的 Windows x64 工作区复现构建时，先运行 `pnpm bootstrap`，并准备 micromamba、uv、CMake 和 MSVC。
+首次检查前运行 `pnpm --dir apps/desktop exec electrobun sync` 准备 SDK，再运行 `pnpm desktop:check`。
+
+在干净的 Windows x64 工作区复现构建时，先运行 `pnpm bootstrap`，并准备 micromamba、uv、CMake、MSVC 和 Inno Setup。
 
 ```sh
 pnpm build
@@ -33,23 +35,34 @@ cmake -S apps/desktop/launcher -B apps/desktop/build/launcher -A x64
 cmake --build apps/desktop/build/launcher --config Release
 ```
 
-[GitHub Actions](.github/workflows/ci.yml) 将根目录启动器和应用文件打成 `StockLLM-<版本>-win-x64-portable.zip`，校验插件和目录后发布。
+[GitHub Actions](.github/workflows/ci.yml) 使用同一份程序文件生成便携 ZIP 和单文件安装 EXE。
 
 ## 发布
 
-先运行 `pnpm version:check`。推送新版本标签会触发构建和发布。
+仅在明确要求发布时操作。先确认工作区干净、目标提交正确，检查本地与远端标签和 [Releases](https://github.com/kevynf/stock-llm/releases)。已发布的标签不可移动。
 
-### 开发预览版
+仓库管理员可为 `v*` 标签启用限制更新和删除的规则集。CI 只能检测标签变化，不能阻止外部改写。
 
-保持根版本号不变，确保两份更新日志的 `[Unreleased]` 非空。在开发提交上推送下一功能版本的预览标签，如 `v0.4.0-dev.1`，后续递增末尾序号。
+### 准备版本
 
-只更新现有预览版的说明时，在 CI 的 **Run workflow** 中选择 `main`，填写 `preview` 并勾选 `notes_only`。标签必须与主线指向同一提交。未勾选时会重新构建并替换附件。
+- **预览版**　保留根版本号，填写两份更新日志的 `[Unreleased]`。下一功能版使用 `vX.Y.0-dev.N`，每个新提交递增序号。
+- **正式版**　先运行 `pnpm version:minor --dry-run` 预览，补丁或主版本改用 `version:patch` 或 `version:major`。去掉 `--dry-run` 升版，将根目录 `package.json` 和两份日志一起提交。
 
-### 正式版
+### 创建草稿
 
-1. 运行 `pnpm version:minor --dry-run` 预览。补丁或主版本改用 `pnpm version:patch` 或 `pnpm version:major`。
-2. 去掉 `--dry-run` 执行升版，将根目录的 `package.json` 和两份日志一起提交。
-3. 合入主线后，在发布提交上推送对应标签，如 `v0.4.0`。
+运行 `pnpm version:check`。在目标提交上，用 `node scripts/version.mjs notes <标签>` 生成说明。检查成功后将原文作为附注标签的消息，保留 Markdown 标题。以下命令使用 Bash，`TAG` 须指向已确认的新版本号。
+
+```bash
+notes=$(node scripts/version.mjs notes "$TAG") &&
+  git tag -a --cleanup=verbatim -m "$notes" "$TAG" HEAD &&
+  git push origin "refs/tags/$TAG"
+```
+
+推送新标签只创建草稿。CI 上传便携 ZIP、安装 EXE 和各自的 SHA-256 校验文件。独立 Windows runner 下载并校验两种发行物，检查启动、界面、API 和退出，再确认卸载后保留工作区。失败时仅重跑失败的任务。摘要或附件不一致时停止并排查，不覆盖已有附件。
+
+### 公开发布
+
+核对草稿和验收结果。在 **Actions → CI → Run workflow** 选择 `main`，填写标签 `tag` 和成功的标签推送运行编号 `stage_run`。此操作会公开已验收的草稿。验收记录缺失或过期时不能发布。
 
 ## 许可证
 

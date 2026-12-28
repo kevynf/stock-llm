@@ -8,23 +8,30 @@
 
 ### First launch
 
-1. Download the Windows x64 portable ZIP from [Releases](https://github.com/kevynf/stock-llm/releases) and extract it to a writable local folder.
-2. Run `StockLLM\StockLLM.exe` as a standard user. First launch creates a separate `workspace`.
-3. Follow the [user guide](usage.en.md) to begin. Closing the window leaves scheduled tasks active in the tray by default.
+Choose a Windows x64 build from [Releases](https://github.com/kevynf/stock-llm/releases). Both editions have the same features and separate workspaces.
+
+| Edition | Launch | Workspace |
+| --- | --- | --- |
+| Installer | Run `*-setup.exe` and open StockLLM from the Start menu | `%LOCALAPPDATA%\StockLLM\workspace` |
+| Portable | Extract `*-portable.zip` to a new writable folder and run `StockLLM.exe` | `workspace` beside the executable |
+
+The installer runs per user. Uninstalling preserves the workspace. First launch creates a SQLite database. Existing PostgreSQL workspaces are not migrated. See the [user guide](usage.en.md) to get started.
 
 ### Workspace and shutdown
 
 | Directory | Contents |
 | --- | --- |
-| `app/` | Application, runtimes and bundled plugins |
 | `workspace/agent/` | Personal Skills, Pi files and any model keys you choose to remember |
-| `workspace/data/` | Database, sessions and documents |
+| `workspace/data/` | `stockllm.db`, sessions and original documents |
+| `workspace/data/market.db` | Rebuildable market data cache |
 
-Keep `workspace` private. It contains personal data and credentials. Select **彻底退出** (Quit) in the tray to stop the local service and database. External services connected through `STOCKLLM_APP_URL` manage their own data.
+Keep `workspace` private. Closing the window leaves scheduled tasks running by default. Clear **关闭窗口后保留后台** in the tray to quit on close. Select **彻底退出** before moving the portable folder. Quitting interrupts active research.
+
+Desktop runs the local service with bundled Bun. Personal document search uses SQLite FTS5 and can compute vector similarity locally when an embedding model is configured and authorized. Self-hosting uses Node.js, PostgreSQL and pgvector. The two workspaces are independent and do not sync.
 
 ## Run from source
 
-Install Node.js 26 and pnpm 12.21. Run `pnpm bootstrap` at the repository root, then choose one database option.
+To run the web app from source, install Node.js 26 and pnpm 12.21. Run `pnpm bootstrap` at the repository root, then choose one database option.
 
 ### Project database
 
@@ -97,7 +104,7 @@ docker compose -p stockllm-dev --env-file .env.dev -f compose.yaml -f compose.de
 
 ### Models and search
 
-Keys entered in Settings expire when the service exits by default. Remembered keys are stored by endpoint in plaintext in `workspace/agent/auth.json` for portable builds or `auth.json` under the state directory for source builds.
+Keys entered in Settings expire when the service exits by default. Remembered keys are stored in plaintext by endpoint. Desktop uses `workspace/agent/auth.json` and the web service uses `auth.json` in its state directory.
 
 | Purpose | Environment variables |
 | --- | --- |

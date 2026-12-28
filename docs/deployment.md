@@ -8,23 +8,30 @@
 
 ### 首次启动
 
-1. 从 [Releases](https://github.com/kevynf/stock-llm/releases) 下载 Windows x64 便携版，完整解压到可写的本地目录。
-2. 以普通用户运行 `StockLLM\StockLLM.exe`。首次启动会创建独立的 `workspace`。
-3. 打开[使用指南](usage.md)开始研究。关闭窗口后，工作台默认留在托盘继续执行计划。
+从 [Releases](https://github.com/kevynf/stock-llm/releases) 选择 Windows x64 版本。两种版本功能相同，工作区各自独立。
+
+| 版本 | 启动方式 | 工作区 |
+| --- | --- | --- |
+| 安装版 | 运行 `*-setup.exe`，从开始菜单打开 | `%LOCALAPPDATA%\StockLLM\workspace` |
+| 便携版 | 将 `*-portable.zip` 完整解压到新的可写目录，运行 `StockLLM.exe` | 程序旁的 `workspace` |
+
+安装版仅为当前用户安装，卸载时保留工作区。首次启动会创建 SQLite 数据库，旧版 PostgreSQL 工作区不会迁移。使用方法见[使用指南](usage.md)。
 
 ### 工作区与退出
 
 | 目录 | 内容 |
 | --- | --- |
-| `app/` | 程序、运行时和内置插件 |
 | `workspace/agent/` | 个人 Skills、Pi 工作目录和选择记住的模型密钥 |
-| `workspace/data/` | 数据库、会话和文档 |
+| `workspace/data/` | `stockllm.db`、会话和文档原件 |
+| `workspace/data/market.db` | 可重建的行情缓存 |
 
-请勿分享 `workspace`。它包含私人资料和凭据。要停止本机服务和数据库，请在托盘选择「彻底退出」。通过 `STOCKLLM_APP_URL` 连接的外部服务自行管理数据。
+请勿分享包含私人资料和凭据的 `workspace`。关闭窗口后，计划任务默认继续运行。在托盘取消勾选「关闭窗口后保留后台」，关窗即可退出。移动便携版前请选择「彻底退出」。退出会中断正在执行的研究。
+
+桌面版使用内置 Bun 运行本地服务。个人知识库使用 SQLite FTS5 全文检索，配置向量模型并授权后可在本机计算向量相似度。自托管版使用 Node.js、PostgreSQL 和 pgvector。两端的工作区独立，不自动同步。
 
 ## 本地运行
 
-准备 Node.js 26 和 pnpm 12.21。在仓库根目录运行 `pnpm bootstrap`，然后选择一种数据库配置。
+从源码运行网页版需准备 Node.js 26 和 pnpm 12.21。在仓库根目录运行 `pnpm bootstrap`，然后选择一种数据库配置。
 
 ### 项目内数据库
 
@@ -97,7 +104,7 @@ docker compose -p stockllm-dev --env-file .env.dev -f compose.yaml -f compose.de
 
 ### 模型与检索
 
-设置页输入的密钥默认只在本次运行有效。「记住密钥」会按服务地址明文保存到便携版的 `workspace/agent/auth.json` 或源码版状态目录的 `auth.json`。
+设置页输入的密钥默认在服务退出后失效。「记住密钥」会按服务地址明文保存密钥。桌面版保存在 `workspace/agent/auth.json`，网页版保存在服务状态目录的 `auth.json`。
 
 | 用途 | 环境变量 |
 | --- | --- |

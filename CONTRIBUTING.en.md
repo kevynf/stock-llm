@@ -19,9 +19,11 @@
 
 ## Desktop development and packaging
 
-Run `pnpm desktop` to open the development client. Before the first check, run `pnpm --dir apps/desktop exec electrobun sync` to prepare the SDK, then `pnpm desktop:check`.
+Run `pnpm desktop` to start the development client. It uses Bun and a separate `.stockllm-desktop/` workspace. It does not require `pnpm dev` or PostgreSQL.
 
-To reproduce the build in a clean Windows x64 workspace, run `pnpm bootstrap` and install micromamba, uv, CMake and MSVC.
+Before the first check, run `pnpm --dir apps/desktop exec electrobun sync` to prepare the SDK, then `pnpm desktop:check`.
+
+To reproduce the build in a clean Windows x64 workspace, run `pnpm bootstrap` and install micromamba, uv, CMake, MSVC and Inno Setup.
 
 ```sh
 pnpm build
@@ -33,23 +35,34 @@ cmake -S apps/desktop/launcher -B apps/desktop/build/launcher -A x64
 cmake --build apps/desktop/build/launcher --config Release
 ```
 
-[GitHub Actions](.github/workflows/ci.yml) packages the root launcher and app files as `StockLLM-<version>-win-x64-portable.zip`, then verifies the plugins and directory layout before publication.
+[GitHub Actions](.github/workflows/ci.yml) builds the portable ZIP and single-file EXE installer from the same application files.
 
 ## Releases
 
-Run `pnpm version:check` first. Pushing a new version tag triggers the build and release.
+Proceed only when a release is explicitly requested. Check the working tree, intended commit, local and remote tags, and [Releases](https://github.com/kevynf/stock-llm/releases). Never move a published tag.
 
-### Development preview
+Repository administrators can restrict updates and deletions with a ruleset for `v*` tags. CI can detect changes but cannot prevent external rewrites.
 
-Keep the root version unchanged and fill in `[Unreleased]` in both changelogs. Push a next-minor preview tag such as `v0.4.0-dev.1` on the development commit. Increment the final number for each new preview.
+### Prepare the version
 
-To edit only the notes for an existing preview, select **Run workflow** in CI, choose `main`, enter the `preview` tag and enable `notes_only`. The tag must point to the same commit as main. Leaving the option off rebuilds and replaces the attachment.
+- **Preview** — Keep the root version unchanged and fill in `[Unreleased]` in both changelogs. Use `vX.Y.0-dev.N` for the next minor version and increment the sequence for each new commit.
+- **Stable** — Preview with `pnpm version:minor --dry-run`. Use `version:patch` or `version:major` as appropriate. Omit `--dry-run` to apply. Commit the root `package.json` and both changelogs together.
 
-### Stable release
+### Stage a draft
 
-1. Preview with `pnpm version:minor --dry-run`. Use `pnpm version:patch` or `pnpm version:major` for other release types.
-2. Omit `--dry-run` to apply the change. Commit the root `package.json` and both changelogs together.
-3. After merging to main, push the matching tag, such as `v0.4.0`, on the release commit.
+Run `pnpm version:check`. Generate notes with `node scripts/version.mjs notes <tag>` at the intended commit. Use the generated text verbatim for the annotated tag, including Markdown headings. In Bash, set `TAG` to the confirmed new version tag before running these commands.
+
+```bash
+notes=$(node scripts/version.mjs notes "$TAG") &&
+  git tag -a --cleanup=verbatim -m "$notes" "$TAG" HEAD &&
+  git push origin "refs/tags/$TAG"
+```
+
+A new tag stages a draft only. CI uploads the portable ZIP, installer EXE and their SHA-256 files. A separate Windows runner verifies both downloads, startup, UI, API and shutdown. It also checks that uninstalling preserves the workspace. Rerun failed jobs only. Investigate mismatches without replacing assets.
+
+### Publish
+
+Review the draft and verification results. In **Actions → CI → Run workflow**, select `main`, enter the exact `tag` and the successful tag push run ID in `stage_run`. This publishes the verified draft. Missing or expired verification records block publication.
 
 ## License
 

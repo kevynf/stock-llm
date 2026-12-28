@@ -15,7 +15,7 @@ StockLLM 是一款面向 A 股市场的 AI 投研工作台，支持自然语言�
 > [!CAUTION]
 > 研究结果仅供参考，不构成投资建议。
 
-[下载 Windows 便携版](https://github.com/kevynf/stock-llm/releases) | [使用指南](docs/usage.md) | [安装与部署](docs/deployment.md) | [更新日志](CHANGELOG.md)
+[下载 Windows 客户端](https://github.com/kevynf/stock-llm/releases) | [使用指南](docs/usage.md) | [安装与部署](docs/deployment.md) | [更新日志](CHANGELOG.md)
 
 ## 主要功能
 
@@ -30,9 +30,9 @@ StockLLM 是一款面向 A 股市场的 AI 投研工作台，支持自然语言�
 
 ## 快速开始
 
-### Windows 便携版
+### Windows 客户端
 
-下载 Windows x64 便携版，完整解压到可写目录，以普通用户运行 `StockLLM\StockLLM.exe`。客户端使用系统 WebView2，已包含数据库和数据插件。
+Windows x64 用户可运行安装版 EXE，从开始菜单打开工作台。使用便携版时，完整解压 ZIP 到可写目录，运行 `StockLLM\StockLLM.exe`。客户端使用系统 WebView2，内置 Bun、SQLite 和数据插件。桌面版和自托管版各自保存数据，互不同步。
 
 ### 从源码运行
 
@@ -66,8 +66,8 @@ pnpm dev
 | --- | --- |
 | Web | React 19、TypeScript、Vite、shadcn/ui |
 | 服务端与 Agent | Fastify、Pi、SSE |
-| 存储 | PostgreSQL 16、pgvector、Drizzle |
-| Windows 客户端 | Electrobun、Bun、WebView2 |
+| Windows 客户端 | Electrobun、WebView2、Bun、SQLite FTS5 |
+| 自托管 | Node.js 26、PostgreSQL 16、pgvector、Drizzle |
 
 ## 文档与贡献
 

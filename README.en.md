@@ -15,7 +15,7 @@ StockLLM is an AI-powered investment research workspace for Chinese A-shares. It
 > [!CAUTION]
 > Research results are for reference only and do not constitute investment advice.
 
-[Windows portable ZIP](https://github.com/kevynf/stock-llm/releases) | [User guide](docs/usage.en.md) | [Deployment](docs/deployment.en.md) | [Changelog](CHANGELOG.en.md)
+[Windows downloads](https://github.com/kevynf/stock-llm/releases) | [User guide](docs/usage.en.md) | [Deployment](docs/deployment.en.md) | [Changelog](CHANGELOG.en.md)
 
 ## Features
 
@@ -30,9 +30,9 @@ Financial statements come from East Money. BaoStock, AKShare and other providers
 
 ## Quick start
 
-### Windows portable edition
+### Windows client
 
-Download the Windows x64 ZIP, extract it to a writable folder and run `StockLLM\StockLLM.exe` as a standard user. The client uses system WebView2 and includes the database and data plugins.
+On Windows x64, run the installer and open StockLLM from the Start menu. For portable use, extract the ZIP to a writable folder and run `StockLLM\StockLLM.exe` as a standard user. The client uses system WebView2 and bundles Bun, SQLite and data plugins. Desktop and self-hosted workspaces store data independently and do not sync.
 
 ### Run from source
 
@@ -66,8 +66,8 @@ Check the period in the table heading, then compare the two values. Open each ci
 | --- | --- |
 | Web | React 19, TypeScript, Vite, shadcn/ui |
 | Server and agent | Fastify, Pi, SSE |
-| Storage | PostgreSQL 16, pgvector, Drizzle |
-| Windows client | Electrobun, Bun, WebView2 |
+| Windows client | Electrobun, WebView2, Bun, SQLite FTS5 |
+| Self-hosting | Node.js 26, PostgreSQL 16, pgvector, Drizzle |
 
 ## Documentation and contributing
 
