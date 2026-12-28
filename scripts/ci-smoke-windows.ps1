@@ -25,9 +25,13 @@ $verify = {
   $ErrorActionPreference = 'Stop'
   $work = (Get-Location).Path
   $root = Join-Path $work 'StockLLM'
-  $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-  $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-  $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $profileKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
+  $env:USERPROFILE = Get-ItemPropertyValue -LiteralPath $profileKey -Name ProfileImagePath
+  $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
+  $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
+  if (!(Test-Path $env:LOCALAPPDATA)) { throw 'Runner profile not loaded' }
+  Write-Host "Using local profile $env:LOCALAPPDATA"
   $env:TEMP = $env:TMP = (New-Item -ItemType Directory "$work/temp").FullName
   $env:WEBVIEW2_USER_DATA_FOLDER = "$work/WebView2"
   $env:STOCKLLM_DESKTOP_CHECK = '1'
@@ -42,11 +46,12 @@ $verify = {
     } finally {
       Pop-Location
     }
-    Write-Host "Starting $directory"
+    Write-Host "Starting $directory with workspace $workspace"
     $entry = Start-Process "$directory/StockLLM.exe" -WorkingDirectory $directory -WindowStyle Hidden -PassThru -RedirectStandardError "$directory/startup.err" -RedirectStandardOutput "$directory/startup.out"
     if (!$entry.WaitForExit(180000)) { throw "Desktop timed out in $directory" }
     if ($entry.ExitCode -ne 0) {
       Get-ChildItem "$workspace/data" -ErrorAction SilentlyContinue | Select-Object Name,Length | Out-Host
+      Get-Content "$directory/app/bin/startup-error.txt" -ErrorAction SilentlyContinue
       throw "Desktop failed in $directory with exit code $($entry.ExitCode)"
     }
     if ((Get-Content -Raw "$workspace/startup.ok") -cne $env:STOCKLLM_CHECK_VERSION) {

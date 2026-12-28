@@ -17,6 +17,15 @@ function quit(code = 0) {
   Utils.quit(code)
 }
 
+function failStartup(detail: string) {
+  console.error(detail)
+  try {
+    writeFileSync(join(PATHS.RESOURCES_FOLDER,'..','bin','startup-error.txt'),detail)
+  } finally {
+    quit(1)
+  }
+}
+
 function createTray() {
   const tray = new Tray({ title: 'StockLLM', image: join(PATHS.RESOURCES_FOLDER, 'app.ico'), template: false })
   if (!tray.visible) return
@@ -82,8 +91,7 @@ function openWorkspace(origin: string, token?: string) {
     let verified = false
     const marker = crypto.randomUUID()
     const timeout = setTimeout(() => {
-      console.error('WebView2 未能验证工作台和 API')
-      quit(1)
+      failStartup('WebView2 未能验证工作台和 API')
     }, 60_000)
     window.webview.on('did-navigate-in-page', event => {
       const { detail } = (event as { data: { detail: string } }).data
@@ -132,8 +140,7 @@ async function showWorkspace() {
         if (lifetime.signal.aborted) return
         const detail = error instanceof Error ? error.message : '请检查本机服务。'
         if (checkStartup) {
-          console.error(detail)
-          quit(1)
+          failStartup(detail)
           return
         }
         const { response } = await Utils.showMessageBox({
