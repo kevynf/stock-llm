@@ -12,18 +12,18 @@ import { RequestError } from '@/components/management/Management'
 export const marketLabels = { search:'证券搜索', financials:'财报', bars:'不复权日线' }
 type Bindings = NonNullable<McpServer['market']>
 
-export function McpDiscovery({ name, url, tools, onChange }: Pick<McpServer,'name'|'url'|'tools'> & {
+export function McpDiscovery({ name, url, builtin, tools, onChange }: Pick<McpServer,'name'|'url'|'builtin'|'tools'> & {
   onChange: (tools: string[]) => void
 }) {
   const discovery = useMutation({
     mutationFn:() => request<McpTool[]>('/api/v1/agent/mcp/tools', {
-      method:'POST', body:JSON.stringify({name,url}),
-    },20_000),
+      method:'POST', body:JSON.stringify({name,url,builtin}),
+    },builtin ? 40_000 : 20_000),
     gcTime:0,
   })
   const directory = useMutation({
     mutationFn:() => request<{code:string;name:string}[]>('/api/v1/agent/mcp/directory',{
-      method:'POST', body:JSON.stringify({name,url}),
+      method:'POST', body:JSON.stringify({name,url,builtin}),
     },50_000),
     gcTime:0,
   })

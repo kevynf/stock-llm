@@ -39,6 +39,8 @@ $verify = {
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
   function Confirm-DesktopLifecycle([string]$directory, [string]$workspace) {
     if (Test-Path $workspace) { throw "Expected a fresh workspace for $directory" }
+    & "$directory/app/Resources/app/runtime/python.exe" -I -B -X utf8 -c 'import aktools.mcp_server'
+    if ($LASTEXITCODE -ne 0) { throw 'Bundled AKTools MCP failed to load' }
     Push-Location "$directory/app/Resources/app/runtime/apps/server"
     try {
       & "$directory/app/bin/bun.exe" -e 'await Promise.all([import("@earendil-works/pi-coding-agent"),import("@earendil-works/pi-ai"),import("@earendil-works/pi-mcp"),import("typebox")])'

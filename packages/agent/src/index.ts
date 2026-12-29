@@ -4,7 +4,7 @@ import { AgentError, sessionFile } from './resources.js'
 
 export type { AgentApi, AgentOptions, AgentResult } from './agent-contract.js'
 export { planWidgets, testModel } from './models.js'
-export { discoverMcp, withMarketTool } from './mcp.js'
+export { mcpPresets, validMcpEndpoint, configureAktools, discoverMcp, withMarketTool } from './mcp.js'
 export { AgentError } from './resources.js'
 export { importSkill, listSkills } from './resources.js'
 

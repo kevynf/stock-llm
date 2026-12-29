@@ -64,7 +64,7 @@ if (!development) {
   resources[`dist/server/node_modules/{${[...modules].sort().join(',')}}/**/${files}`] = 'runtime/apps/server/node_modules'
   resources['dist/server/node_modules/[a-zA-Z0-9@_]*/**/{*LICENSE*,*license*,*NOTICE*,*COPYING*}'] = 'runtime/licenses/server'
 
-  for (const name of ['runtime/python.exe','sdk/akshare','sdk/baostock','sdk/pandas','sdk/pypdf']) {
+  for (const name of ['runtime/python.exe','sdk/akshare','sdk/aktools/mcp_server.py','sdk/mcp','sdk/baostock','sdk/pandas','sdk/pypdf']) {
     if (!existsSync(new URL(`./dist/${name}`,import.meta.url))) throw new Error(`缺少桌面端依赖 dist/${name}，请先准备运行环境和数据插件`)
   }
   for (const entry of readdirSync(new URL('./dist/runtime/Lib/',import.meta.url),{withFileTypes:true})) {

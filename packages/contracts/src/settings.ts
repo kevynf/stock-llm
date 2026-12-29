@@ -7,6 +7,7 @@ export interface Skill {
 }
 
 export interface McpServer {
+  builtin?: 'aktools' | 'exa' | 'tavily'
   name: string
   url: string
   enabled: boolean

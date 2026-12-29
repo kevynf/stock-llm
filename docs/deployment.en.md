@@ -127,6 +127,10 @@ Embedding documents requires separate permission. Set `STOCKLLM_EMBEDDING_ALLOW_
 
 ### MCP
 
+Exa and Tavily use official remote MCP endpoints and start disabled. Optionally set `STOCKLLM_EXA_API_KEY` and `STOCKLLM_TAVILY_API_KEY`, then restart the service. On desktop, quit from the tray before reopening. Without keys, provider limits for keyless access apply. Keep keys out of service URLs.
+
+Windows builds include AKTools. Install the data plugins when running from source, or set `STOCKLLM_WITH_PYTHON_SDK=1` for Compose. The service starts on demand over local stdio without opening a port.
+
 Financial tools must return `data_mode=live`, `truncated=false` and `data` matching the [contract](../packages/stock-data/src/contracts.ts).
 
 For local stdio, set `STOCKLLM_MCP_STDIO` to a JSON object keyed by service name. Each entry contains an absolute `command` path, an `args` array and a `tools` array. Enter `http://localhost/stdio/service-name` in Settings. Only configure trusted programs.

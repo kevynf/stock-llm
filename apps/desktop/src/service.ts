@@ -67,7 +67,7 @@ async function launch(signal: AbortSignal): Promise<Connection> {
   const env = { ...process.env }
   for (const name of Object.keys(env)) {
     if (/^(NODE_OPTIONS|NODE_PATH|NODE_CHANNEL_FD|NODE_UNIQUE_ID|ELECTRON_RUN_AS_NODE|BUN_INSPECT)$/i.test(name) ||
-      /^(?:DATABASE_URL|PG[A-Z]+|STOCKLLM_(?!MCP_STDIO$|MODEL|EMBEDDING_|PYTHON|(?:SEARCH_)?AKTOOLS_|LIVE_POOL_SIZE|CACHE_BUDGET_MB))/i.test(name)) delete env[name]
+      /^(?:DATABASE_URL|PG[A-Z]+|STOCKLLM_(?!MCP_STDIO$|(?:EXA|TAVILY)_API_KEY$|MODEL|EMBEDDING_|PYTHON|(?:SEARCH_)?AKTOOLS_|LIVE_POOL_SIZE|CACHE_BUDGET_MB))/i.test(name)) delete env[name]
   }
   const controller = AbortSignal.any([signal,AbortSignal.timeout(90000)])
   try {

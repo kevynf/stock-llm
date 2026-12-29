@@ -127,6 +127,10 @@ docker compose -p stockllm-dev --env-file .env.dev -f compose.yaml -f compose.de
 
 ### MCP
 
+Exa 和 Tavily 使用官方远程 MCP，默认停用。可分别设置 `STOCKLLM_EXA_API_KEY` 和 `STOCKLLM_TAVILY_API_KEY` 后重启服务。桌面版需从托盘退出后再打开。未设置时使用服务商的免密钥额度。不要将密钥填入服务地址。
+
+Windows 客户端随包提供 AKTools。源码运行时安装数据插件，Compose 部署时启用 `STOCKLLM_WITH_PYTHON_SDK=1`。服务通过本机 stdio 按需启动，无需开放端口。
+
 绑定金融数据的工具须返回 `data_mode=live`、`truncated=false` 和符合[数据契约](../packages/stock-data/src/contracts.ts)的 `data`。
 
 本机 stdio 使用 `STOCKLLM_MCP_STDIO`，以服务名为 JSON 键，值包含绝对路径 `command`、参数数组 `args` 和工具名数组 `tools`。界面地址填 `http://localhost/stdio/服务名`。只配置可信程序。

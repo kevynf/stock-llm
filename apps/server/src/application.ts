@@ -6,12 +6,14 @@ import cors from '@fastify/cors'
 import fastifyStatic from '@fastify/static'
 import { ZodError } from 'zod'
 import { storage } from '@stockllm/database'
-import { stopPlugin } from './plugins/python.js'
+import { configureAktools } from '@stockllm/agent'
+import { pythonCommand, stopPlugin } from './plugins/python.js'
 import { problem } from './support.js'
 import { routes } from './routes.js'
 import { startWorker } from './research/worker.js'
 
 export async function startApplication(host: string, port: number, root: string, development: boolean, desktop = false) {
+  configureAktools(pythonCommand)
   const token = process.env.STOCKLLM_APP_TOKEN?.trim()
   const local = ['127.0.0.1','localhost','::1']
   const {version} = JSON.parse(await readFile(resolve(root,'package.json'),'utf8'))

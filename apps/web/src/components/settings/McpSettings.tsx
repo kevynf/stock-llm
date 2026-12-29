@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Plus, ShieldAlert } from 'lucide-react'
 import type { McpServer, Preferences } from '@stockllm/contracts'
-import { EmptyState } from '@/components/EmptyState'
 import { ConfirmAction, RequestError } from '@/components/management/Management'
 import { MarketBindings, marketLabels, McpDiscovery } from './McpTools'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -16,9 +15,11 @@ import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { useSavePreferences, validEndpoint } from './preferences'
+import { mcpNames } from '@/lib/study'
 
 function McpEditor({ saved, index, onClose }: { saved: Preferences; index: number; onClose: () => void }) {
   const existing = saved.mcp[index]
+  const builtin = existing?.builtin
   const [name, setName] = useState(existing?.name ?? '')
   const [address, setAddress] = useState(existing?.url ?? '')
   const [tools, setTools] = useState(existing?.tools.join(', ') ?? '')
@@ -35,15 +36,17 @@ function McpEditor({ saved, index, onClose }: { saved: Preferences; index: numbe
   const conflict = enabled && saved.mcp.some((server, position) => position !== index && server.enabled &&
     Object.keys(server.market ?? {}).some(kind => Object.hasOwn(market,kind)))
   const mcp = saved.mcp.slice()
-  mcp[index] = { name: name.trim(), url: address.trim(), enabled, tools: allowed, market:Object.keys(market).length ? market : undefined }
+  mcp[index] = { builtin, name: name.trim(), url: address.trim(), enabled, tools: allowed, market:Object.keys(market).length ? market : undefined }
   const save = useSavePreferences(saved, { mcp }, onClose)
   const canDiscover = name.trim() && address.trim() && !badName && !duplicate && !badUrl
   const canSave = canDiscover && !badTools && !missingTools && !conflict
   return <Dialog open onOpenChange={(open) => { if (!open && !save.isPending) onClose() }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" showCloseButton={!save.isPending}>
       <DialogHeader>
-        <DialogTitle>{existing ? '编辑 MCP 服务' : '添加 MCP 服务'}</DialogTitle>
-        <DialogDescription>仅连接可信服务，逐项授权只读工具。服务地址中请勿填写密钥。</DialogDescription>
+        <DialogTitle>{builtin ? mcpNames[builtin] : existing ? '编辑 MCP 服务' : '添加 MCP 服务'}</DialogTitle>
+        <DialogDescription>{builtin === 'aktools' ? '内置服务按需在本机启动，无需填写地址。发现工具后可调整授权范围。'
+          : builtin ? '官方远程 MCP，提供网页搜索和正文读取。免密钥访问有用量限制。搜索词和目标网址会发送给服务商。'
+          : '仅连接可信服务，逐项授权只读工具。服务地址中请勿填写密钥。'}</DialogDescription>
       </DialogHeader>
       <form className="flex min-w-0 flex-col gap-4" onSubmit={(event) => {
         event.preventDefault()
@@ -51,7 +54,7 @@ function McpEditor({ saved, index, onClose }: { saved: Preferences; index: numbe
       }}>
         <FieldSet disabled={save.isPending}>
           <FieldGroup>
-            <Field data-invalid={badName || duplicate}>
+            {!builtin && <><Field data-invalid={badName || duplicate}>
               <FieldLabel htmlFor="mcp-name">服务名称</FieldLabel>
               <Input id="mcp-name" required maxLength={48} placeholder="aktools" value={name} aria-invalid={badName || duplicate}
                 onChange={(event) => setName(event.target.value)} />
@@ -70,18 +73,21 @@ function McpEditor({ saved, index, onClose }: { saved: Preferences; index: numbe
                   }
                 }} />
               {badUrl && <FieldError>仅支持 HTTPS 或本机 HTTP，不含登录信息、查询参数或片段。</FieldError>}
-            </Field>
-            {canDiscover && <McpDiscovery key={`${name.trim()}/${address.trim()}`} name={name.trim()} url={address.trim()}
+            </Field></>}
+            {canDiscover && <McpDiscovery key={`${name.trim()}/${address.trim()}`} name={name.trim()} url={address.trim()} builtin={builtin}
               tools={allowed} onChange={selected => setTools(selected.join(', '))} />}
             <Field data-invalid={badTools || missingTools}>
               <FieldLabel htmlFor="mcp-tools">允许调用的只读工具</FieldLabel>
-              <Textarea id="mcp-tools" value={tools} spellCheck={false} className="max-h-40" placeholder="search_interfaces, describe_interface, get_data"
+              <Textarea id="mcp-tools" value={tools} readOnly={!!builtin} spellCheck={false} className="max-h-40" placeholder="search_interfaces, describe_interface, get_data"
                 aria-invalid={badTools || missingTools} onChange={(event) => setTools(event.target.value)} />
-              <FieldDescription>用逗号或换行分隔完整工具名，最多 48 项。</FieldDescription>
+              {!builtin && <FieldDescription>用逗号或换行分隔完整工具名，最多 48 项。</FieldDescription>}
               {badTools && <FieldError>请检查数量与名称。每项限 128 个字母、数字、点、下划线或短横线。</FieldError>}
               {missingTools && <FieldError>启用服务前请至少指定一个只读工具。</FieldError>}
             </Field>
-            {allowed.length > 0 && !badTools && <MarketBindings tools={allowed} value={market} onChange={setBindings} />}
+            {builtin ? builtin === 'aktools' && allowed.includes('get_data') && <Field orientation="horizontal">
+              <Checkbox id="aktools-search" checked={market.search === 'get_data'} onCheckedChange={checked => setBindings(checked ? {search:'get_data'} : {})} />
+              <FieldLabel htmlFor="aktools-search">将 get_data 专用于证券搜索</FieldLabel>
+            </Field> : allowed.length > 0 && !badTools && <MarketBindings tools={allowed} value={market} onChange={setBindings} />}
             {conflict && <FieldError>已有启用的服务绑定了同一项金融数据，请先解除原绑定。</FieldError>}
             <Field orientation="horizontal">
               <Checkbox id="mcp-active" checked={enabled} onCheckedChange={setEnabled} />
@@ -109,21 +115,20 @@ export function McpSettings({ saved }: { saved: Preferences }) {
   return <Card>
     <CardHeader>
       <CardTitle>MCP 服务</CardTitle>
-      <CardDescription>服务默认停用。编辑服务可调整启用状态和只读工具清单，最多保存 12 个服务。</CardDescription>
-      <CardAction><Button disabled={saved.mcp.length >= 12} onClick={() => setEditing(saved.mcp.length)}>
+      <CardDescription>启用服务后，还需在对话或任务中授权。最多添加 12 个外部服务。</CardDescription>
+      <CardAction><Button disabled={saved.mcp.filter(server => !server.builtin).length >= 12} onClick={() => setEditing(saved.mcp.length)}>
         <Plus data-icon="inline-start" />添加服务
       </Button></CardAction>
     </CardHeader>
     <CardContent>
-      {saved.mcp.length === 0 ? <EmptyState title="还没有 MCP 服务" description="按需连接外部数据源。配置服务后，还需在对话或任务中授权使用。" />
-        : <Table className="min-w-[600px]">
+        <Table className="min-w-[600px]">
           <TableHeader><TableRow>
             <TableHead>服务与地址</TableHead><TableHead>状态</TableHead><TableHead>允许的工具</TableHead><TableHead className="text-right">操作</TableHead>
           </TableRow></TableHeader>
           <TableBody>{saved.mcp.map((server, index) => <TableRow key={server.name}>
             <TableCell className="min-w-40 max-w-xs">
-              <p className="truncate font-medium" title={server.name}>{server.name}</p>
-              <p className="whitespace-normal text-xs text-muted-foreground wrap-anywhere">{server.url}</p>
+              <p className="truncate font-medium">{server.builtin ? mcpNames[server.builtin] : server.name}</p>
+              <p className="whitespace-normal text-xs text-muted-foreground wrap-anywhere">{server.builtin === 'aktools' ? '内置 · 本地 stdio' : server.builtin ? '内置 · 网页搜索与读取 · ' + server.url : server.url}</p>
             </TableCell>
             <TableCell><Badge variant={server.enabled ? 'secondary' : 'outline'}>{server.enabled ? '已启用' : '已停用'}</Badge></TableCell>
             <TableCell className="min-w-36 whitespace-normal wrap-anywhere">
@@ -134,10 +139,10 @@ export function McpSettings({ saved }: { saved: Preferences }) {
             </TableCell>
             <TableCell><div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setEditing(index)}>编辑</Button>
-              <Button variant="destructive" size="sm" onClick={() => { remove.reset(); setRemoving(server) }}>移除</Button>
+              {!server.builtin && <Button variant="destructive" size="sm" onClick={() => { remove.reset(); setRemoving(server) }}>移除</Button>}
             </div></TableCell>
           </TableRow>)}</TableBody>
-        </Table>}
+        </Table>
     </CardContent>
     {editing !== undefined && <McpEditor saved={saved} index={editing} onClose={() => setEditing(undefined)} />}
     {removing && <ConfirmAction title="移除 MCP 服务？" description={`后续任务无法再使用 ${removing.name} 的工具。`}

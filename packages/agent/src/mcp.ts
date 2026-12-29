@@ -13,7 +13,40 @@ const localServer = z.strictObject({
   tools: z.array(z.string()).min(1),
 })
 
+const aktools = {
+  builtin:'aktools', name:'stockllm_aktools', url:'http://localhost/stdio/stockllm_aktools',
+  enabled:false, tools:['search_interfaces','describe_interface','get_data'],
+} satisfies McpServer
+
+export const mcpPresets: Record<NonNullable<McpServer['builtin']>, McpServer> = {
+  aktools,
+  exa: {
+    builtin:'exa', name:'stockllm_exa', url:'https://mcp.exa.ai/mcp',
+    enabled:false, tools:['web_search_exa','web_fetch_exa'],
+  },
+  tavily: {
+    builtin:'tavily', name:'stockllm_tavily', url:'https://mcp.tavily.com/mcp/',
+    enabled:false, tools:['tavily_search','tavily_extract'],
+  },
+}
+
+export function validMcpEndpoint(server: Pick<McpServer,'builtin'|'name'|'url'>) {
+  if (!server.builtin) return server.url !== aktools.url && !Object.values(mcpPresets).some(preset =>
+    server.name.replaceAll('-', '_') === preset.name)
+  const preset = mcpPresets[server.builtin]
+  return preset?.name === server.name && preset.url === server.url
+}
+
+let python: string | undefined
+export function configureAktools(command: string | undefined) {
+  python = command
+}
+
 function localConfig(server: McpServer) {
+  if (server.url === aktools.url) {
+    if (!python) throw new AgentError('未安装 AKTools，请启用 Python 数据插件。',503)
+    return {command:python, args:['-I','-B','-X','utf8','-u','-m','aktools.mcp_server'],tools:aktools.tools}
+  }
   try {
     const entries = JSON.parse(process.env.STOCKLLM_MCP_STDIO || '{}')
     return localServer.parse(entries[server.name])
@@ -23,6 +56,10 @@ function localConfig(server: McpServer) {
 }
 
 function transport(server: McpServer) {
+  const preset = server.builtin && mcpPresets[server.builtin]
+  if (!validMcpEndpoint(server) || (preset && server.tools.some(tool => !preset.tools.includes(tool)))) {
+    throw new AgentError('MCP 服务地址或工具超出预设范围。',403)
+  }
   const url = endpoint(server.url)
   if (url.search) throw new AgentError('MCP 地址不能包含查询参数。')
   if (url.origin !== 'http://localhost' || !url.pathname.startsWith('/stdio/')) {
@@ -43,18 +80,37 @@ function readOnly(annotations?: ToolAnnotations) {
   return annotations?.readOnlyHint === true && annotations.destructiveHint !== true
 }
 
+async function transportFactory() {
+  const { StdioTransport, StreamableHttpTransport } = await import('@earendil-works/pi-mcp')
+  return (server: McpServer) => {
+    const settings = transport(server)
+    const maxMessageBytes = 4 * 1024 * 1024
+    if (settings.type === 'stdio') return new StdioTransport({...settings, maxMessageBytes})
+    const headers: Record<string,string> = {}
+    if (server.builtin === 'tavily') {
+      const key = process.env.STOCKLLM_TAVILY_API_KEY?.trim()
+      if (key) headers.Authorization = `Bearer ${key}`
+      else headers['X-Tavily-Access-Mode'] = 'keyless'
+    }
+    if (server.builtin === 'exa') {
+      const key = process.env.STOCKLLM_EXA_API_KEY?.trim()
+      if (key) headers['x-api-key'] = key
+    }
+    return new StreamableHttpTransport({
+      url:settings.url, headers, openGetStream:false, maxMessageBytes,
+      fetch:(url, options) => fetch(url,{...options,redirect:'error'}),
+    })
+  }
+}
+
 async function withCatalog<Result>(server: McpServer, signal: AbortSignal,
   use: (client: McpClient, tools: McpTool[]) => Promise<Result>) {
   const settings = transport(server)
-  const local = settings.type === 'stdio' ? localConfig(server) : undefined
-  const { McpClient, StdioTransport, StreamableHttpTransport } = await import('@earendil-works/pi-mcp')
-  const connection = settings.type === 'stdio'
-    ? new StdioTransport({...settings, maxMessageBytes:4 * 1024 * 1024})
-    : new StreamableHttpTransport({
-      url:settings.url, openGetStream:false, maxMessageBytes:4 * 1024 * 1024,
-      fetch:(url, options) => fetch(url,{...options,redirect:'error'}),
-    })
-  const client = new McpClient({name:'stockllm',version:'1',connectTimeoutMs:8000,requestTimeoutMs:15000})
+  const toolsAllowed = server.builtin ? mcpPresets[server.builtin].tools :
+    settings.type === 'stdio' ? localConfig(server).tools : undefined
+  const { McpClient } = await import('@earendil-works/pi-mcp')
+  const connection = (await transportFactory())(server)
+  const client = new McpClient({name:'stockllm',version:'1',connectTimeoutMs:server.builtin ? 30000 : 8000,requestTimeoutMs:15000})
   const cancel = () => { void client.close().catch(() => undefined) }
   signal.throwIfAborted()
   signal.addEventListener('abort',cancel,{once:true})
@@ -64,7 +120,7 @@ async function withCatalog<Result>(server: McpServer, signal: AbortSignal,
     const names = new Set<string>()
     const catalog: McpTool[] = []
     for (const tool of tools) {
-      if (!/^[\w.-]{1,128}$/.test(tool.name) || (local && !local.tools.includes(tool.name))) continue
+      if (!/^[\w.-]{1,128}$/.test(tool.name) || (toolsAllowed && !toolsAllowed.includes(tool.name))) continue
       if (names.has(tool.name)) throw new AgentError('MCP 返回了重复的工具名，无法确定授权范围。',502)
       names.add(tool.name)
       catalog.push({name:tool.name, description:(tool.description || '').slice(0,240),read_only:readOnly(tool.annotations)})
@@ -80,9 +136,9 @@ async function withCatalog<Result>(server: McpServer, signal: AbortSignal,
   }
 }
 
-export async function discoverMcp(server: Pick<McpServer,'name'|'url'>) {
+export async function discoverMcp(server: Pick<McpServer,'name'|'url'|'builtin'>) {
   try {
-    return await withCatalog({...server,enabled:false,tools:[]},AbortSignal.timeout(15000),async (_,tools) => tools)
+    return await withCatalog({...server,enabled:false,tools:[]},AbortSignal.timeout(server.builtin ? 35000 : 15000),async (_,tools) => tools)
   } catch (error) {
     if (error instanceof AgentError) throw error
     throw new AgentError('MCP 工具发现超时，请检查服务连接。',504)
@@ -136,7 +192,7 @@ export async function mcpExtensions(config: McpServer[], labels: Map<string, str
       source: 'stockllm',
       config: {
         ...transport(server),
-        timeout: 15,
+        timeout: server.builtin ? 30 : 15,
         exposure: 'hidden',
         toolExposure: Object.fromEntries(tools.map(name => [name, 'direct'])),
       },
@@ -144,10 +200,16 @@ export async function mcpExtensions(config: McpServer[], labels: Map<string, str
   }
   if (!servers.length) return []
   const { createMcpExtension } = await import('@earendil-works/pi-coding-agent')
+  const connect = await transportFactory()
   const extension = createMcpExtension({
+    createTransport:entry => {
+      const server = config.find(item => item.enabled && item.name === entry.name)
+      if (!server) throw new AgentError('MCP 服务未获授权。',403)
+      return connect(server)
+    },
     loadConfig: () => ({ servers, errors: [], autoEnableCodemode: false }),
     logPath: devNull,
-    startupWaitMs: 8000,
+    startupWaitMs: config.some(server => server.builtin) ? 30000 : 8000,
   })
   return [pi => extension({
     ...pi,
@@ -165,9 +227,16 @@ export async function mcpExtensions(config: McpServer[], labels: Map<string, str
           if (!approved || labels.get(definition.name) !== definition.label) throw new Error('MCP 工具未获只读授权。')
           try {
             const result = await definition.execute(callId, input, signal, undefined, context)
+            if (definition.label.startsWith('stockllm_exa/') || definition.label.startsWith('stockllm_tavily/')) {
+              const text = result.content.map(part => part.type === 'text' ? part.text : '').join(' ').slice(0,600)
+              if (/ip_rate_limit_exceeded|too many keyless requests|free MCP rate limit|rate.limit.exceeded/i.test(text)) {
+                throw new AgentError('网页查询已达到服务商限额，请稍后重试或配置该服务的 API Key。',429)
+              }
+            }
             if (result.isError) throw new Error()
             return result
-          } catch {
+          } catch (error) {
+            if (error instanceof AgentError) throw error
             throw new Error('外部查询未完成，请将无法核实的资料标为缺失。')
           }
         },

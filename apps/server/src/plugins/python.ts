@@ -10,6 +10,7 @@ const worker = resolve(root,'plugins/python/worker.py')
 const configured = process.env.STOCKLLM_PYTHON
 const executable = configured || resolve(root,process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
 const available = isAbsolute(executable) && existsSync(executable) && existsSync(worker)
+export const pythonCommand = available ? executable : undefined
 const messages = {
   missing:'此功能需要数据插件。可使用 Windows 便携版，或用 STOCKLLM_PYTHON 指定已安装 SDK 的解释器。',
   encrypted:'请先解除 PDF 加密。',

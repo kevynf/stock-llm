@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { McpServer, Preferences, Study } from '@stockllm/contracts'
 import { decodeRow, storage, type PreferenceRow, type Tx } from '@stockllm/database'
 import { embeddingConfigured } from '@stockllm/knowledge'
+import { mcpPresets, validMcpEndpoint } from '@stockllm/agent'
 import { problem, shanghaiDate } from './support.js'
 
 export const symbol = z.string().regex(/^\d{6}$/)
@@ -17,13 +18,21 @@ const url = z.url().refine(value => {
 })
 
 const toolName = z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/)
-export const mcpEndpoint = z.object({name:z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/),url})
-export const mcpServer = mcpEndpoint.extend({
+const presets = Object.values(mcpPresets)
+const maxServers = 12 + presets.length
+const presetKeys = Object.keys(mcpPresets) as Array<keyof typeof mcpPresets>
+export const mcpEndpoint = z.object({
+  name:z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/),url,builtin:z.enum(presetKeys).optional(),
+}).refine(validMcpEndpoint)
+export const mcpServer = mcpEndpoint.safeExtend({
   enabled:z.boolean(),
   tools:z.array(toolName).max(48),
   market:z.strictObject({search:toolName.optional(),financials:toolName.optional(),bars:toolName.optional()}).optional(),
 }).refine(server => {
   const bindings = Object.entries(server.market ?? {})
+  const preset = server.builtin && mcpPresets[server.builtin]
+  if (preset && (server.tools.some(tool => !preset.tools.includes(tool)) ||
+      bindings.some(([kind,tool]) => server.builtin !== 'aktools' || kind !== 'search' || tool !== 'get_data'))) return false
   return (!server.enabled || server.tools.length > 0) &&
     bindings.every(([kind,tool]) => tool && server.tools.includes(tool) && (kind === 'search' || tool !== 'get_data')) &&
     new Set(bindings.map(([,tool]) => tool)).size === bindings.length
@@ -34,10 +43,11 @@ const config = z.object({
   base_url: url.transform(value => new URL(value).href.replace(/\/+$/, '')),
   api_key: z.string().trim().min(1).max(2048).optional(),
   key_action: z.enum(['memory','file','clear']).optional(),
-  mcp: z.array(mcpServer).max(12).refine(servers => {
+  mcp: z.array(mcpServer).max(maxServers).refine(servers => {
     const enabled = servers.filter(server => server.enabled)
     const bound = enabled.flatMap(server => Object.keys(server.market ?? {}))
-    return new Set(servers.map(server => server.name)).size === servers.length &&
+    return servers.filter(server => !server.builtin).length <= 12 &&
+      new Set(servers.map(server => server.name)).size === servers.length &&
       new Set(enabled.map(server => server.name.replaceAll('-','_'))).size === enabled.length &&
       new Set(bound).size === bound.length
   }),
@@ -58,7 +68,7 @@ const settings = {
   use_memory: z.boolean().optional(),
   use_knowledge: z.boolean().optional(),
   use_mcp: z.boolean().optional(),
-  mcp_scope: z.array(mcpServer).max(12).optional(),
+  mcp_scope: z.array(mcpServer).max(maxServers).optional(),
 }
 
 export function approvedMcp(input: Pick<Study,'use_mcp'|'mcp_scope'>, current: McpServer[]) {
@@ -179,9 +189,13 @@ export async function readSettings(tx?:Tx) {
 export async function getPreferences(): Promise<Preferences> {
   const row = await readSettings()
   const saved = row?.config ?? config.parse(defaults)
+  const mcp = [
+    ...presets.map(preset => saved.mcp.find(server => server.builtin === preset.builtin) ?? preset),
+    ...saved.mcp.filter(server => !server.builtin),
+  ]
   const address = saved.base_url
   const source = environmentKey(address) ? 'environment' : temporaryKeys.has(address) ? 'memory' : savedKeys()[address] ? 'file' : undefined
-  return { ...saved, key_configured: Boolean(source), key_source:source, embedding_configured: embeddingConfigured() }
+  return { ...saved, mcp, key_configured: Boolean(source), key_source:source, embedding_configured: embeddingConfigured() }
 }
 
 export async function savePreferences(body: unknown) {

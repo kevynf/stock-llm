@@ -6,6 +6,8 @@
 
 ### Research workbench preview
 
+- **Web search** — Enable Exa or Tavily in MCP settings and authorize search and page extraction separately.
+- **Built-in AKTools MCP** — Enable interface search, parameter descriptions and data queries in MCP settings. The service starts on demand.
 - **Research chat** — Compare companies for the same reporting period, check sources and disclosure dates, and ask about a selected price range.
 - **Board** — Save metrics and charts from chat to the drawer, then drag them onto the board. The board refreshes while chat preserves the original snapshot.
 - **Automation** — Schedule recurring reviews or disclosure tracking in chat. Run a trial before confirming. Incomplete data leaves the last valid result intact.

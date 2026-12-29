@@ -1,4 +1,8 @@
-import type { Strategy, Study } from '@stockllm/contracts'
+import type { McpServer, Strategy, Study } from '@stockllm/contracts'
+
+export const mcpNames: Record<NonNullable<McpServer['builtin']>,string> = {
+  aktools:'AKTools', exa:'Exa', tavily:'Tavily',
+}
 
 export const strategies: Record<Strategy, string> = { quality: '经营质量', trend: '趋势动量', stability: '稳健表现' }
 
@@ -25,6 +29,6 @@ export function mcpSummary(scope: Study['mcp_scope']) {
       const binding = Object.entries(server.market ?? {}).find(([,name]) => name === tool)?.[0]
       return binding ? `${tool}（${binding}）` : tool
     })
-    return `${server.name} · ${server.url} · ${tools.join('、')}`
+    return `${server.builtin ? mcpNames[server.builtin] + '（内置）' : server.name + ' · ' + server.url} · ${tools.join('、')}`
   }).join(' / ') || '待核对工具清单'
 }

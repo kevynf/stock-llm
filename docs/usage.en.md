@@ -46,5 +46,7 @@ Attach files for the current chat. For repeated use, import PDFs, Markdown or te
 
 ## Skills and MCP
 
+- **Web search** — Edit Exa or Tavily under Settings → MCP, select search or page extraction tools, enable the service and authorize MCP for the research run. The provider receives queries and URLs. Keyless access is rate limited. Tool discovery only checks the catalog.
+- **Built-in AKTools** — Edit AKTools under Settings → MCP, discover and select tools, then enable and save. No endpoint is needed. Reserving `get_data` for stock search prevents direct model calls to it. Authorize MCP separately for each chat or task.
 - **Reuse research methods** — Import a `SKILL.md` with `name` and `description` under Settings → Skills. The limit is 32 KiB. See [built-in methods](../skills/).
 - **Connect external tools** — Add a trusted service under Settings → MCP. Discover and save read-only tools, then enable MCP for the review. Recheck scheduled tasks and repeat the trial if permissions change. [MCP configuration](deployment.en.md#mcp)
