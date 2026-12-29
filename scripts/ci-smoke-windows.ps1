@@ -77,9 +77,14 @@ $verify = {
     return
   }
   $installed = Join-Path $work 'installed'
-  $setup = Start-Process "$work/installer.exe" -WindowStyle Hidden -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=$installed"
+  $setup = Start-Process "$work/installer.exe" -WindowStyle Hidden -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LANG=chinesesimplified','/TASKS=desktopicon','/GROUP=StockLLM-CI',"/DIR=$installed","/SAVEINF=$work/options.inf"
   if (!$setup.WaitForExit(240000) -or $setup.ExitCode -ne 0) { throw 'Installation failed' }
   if (!(Test-Path "$installed/installed.ini")) { throw 'Missing installation marker' }
+  if ('Lang=chinesesimplified' -notin (Get-Content "$work/options.inf")) { throw 'Missing Chinese installer language' }
+  $desktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'StockLLM.lnk'
+  $menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'StockLLM-CI/StockLLM.lnk'
+  if (!(Test-Path $desktopLink) -or !(Test-Path $menuLink)) { throw 'Missing shortcuts' }
+  if (Get-Process -Name launcher,bun,StockLLM -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$installed\*" }) { throw 'Silent setup launched the client' }
   foreach ($name in 'StockLLM.exe','app/Resources/app/bun/index.js','app/Resources/app/runtime/apps/server/dist/desktop.js') {
     if ((Get-FileHash "$installed/$name").Hash -ne (Get-FileHash "$root/$name").Hash) { throw "Installer mismatch: $name" }
   }
@@ -89,6 +94,7 @@ $verify = {
   if (Test-Path "$installed/workspace") { throw 'Installed edition wrote data next to the executable' }
   $remove = Start-Process "$installed/unins000.exe" -WindowStyle Hidden -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
   if (!$remove.WaitForExit(120000) -or $remove.ExitCode -ne 0 -or (Test-Path "$installed/StockLLM.exe") -or
+      (Test-Path $desktopLink) -or (Test-Path $menuLink) -or
       !(Test-Path "$workspace/data/stockllm.db")) { throw 'Uninstall or data retention failed' }
   Set-Content -LiteralPath "$work/result.txt" -Value 'verified'
 }

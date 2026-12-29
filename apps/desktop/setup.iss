@@ -8,8 +8,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DefaultGroupName=StockLLM
 AllowNoIcons=yes
-DisableProgramGroupPage=yes
-DisableDirPage=yes
+DisableProgramGroupPage=no
+DisableDirPage=no
+ShowLanguageDialog=yes
+LanguageDetectionMethod=uilanguage
 UninstallDisplayIcon={app}\StockLLM.exe
 SetupIconFile=icon.ico
 OutputDir=artifacts
@@ -20,13 +22,17 @@ RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-#if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#ifndef ChineseMessages
+#define ChineseMessages "compiler:Languages\ChineseSimplified.isl"
 #endif
+Name: "chinesesimplified"; MessagesFile: "{#ChineseMessages}"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "{#SourceRoot}\StockLLM.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceRoot}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs; Excludes: "*.log"
+Source: "{#SourceRoot}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs; Excludes: "*.log,startup-error.txt"
 
 [INI]
 Filename: "{app}\installed.ini"; Section: "StockLLM"; Key: "Version"; String: "{#AppVersion}"; Flags: uninsdeleteentry uninsdeletesectionifempty
@@ -37,3 +43,7 @@ Type: files; Name: "{app}\app\bin\app.log"
 
 [Icons]
 Name: "{group}\StockLLM"; Filename: "{app}\StockLLM.exe"
+Name: "{userdesktop}\StockLLM"; Filename: "{app}\StockLLM.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\StockLLM.exe"; Description: "{cm:LaunchProgram,StockLLM}"; Flags: nowait postinstall skipifsilent unchecked

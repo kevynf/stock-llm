@@ -236,7 +236,13 @@ jobs:
             $compiler = Get-ChildItem "${env:ProgramFiles(x86)}/Inno Setup */ISCC.exe","$env:ProgramFiles/Inno Setup */ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
           }
           if (!$compiler) { throw 'Inno Setup compiler required' }
-          & $compiler /Q "/DAppVersion=$($version.version)" "/DSourceRoot=$root" apps/desktop/setup.iss
+          $chinese = Join-Path (Split-Path $compiler) 'Languages/ChineseSimplified.isl'
+          if (!(Test-Path $chinese)) {
+            $chinese = "$env:RUNNER_TEMP/ChineseSimplified.isl"
+            Invoke-WebRequest 'https://raw.githubusercontent.com/jrsoftware/issrc/6ef32198ef1f7b7b375cd4b6b90896c2a58eb4c2/Files/Languages/ChineseSimplified.isl' -OutFile $chinese
+            if ((Get-FileHash $chinese).Hash -ne 'E0B0B350E2245F3C5E65586DFE43D574F6E7F06F2261149ABA284954B3FC9A8D') { throw 'Unexpected translation file' }
+          }
+          & $compiler /Q "/DAppVersion=$($version.version)" "/DSourceRoot=$root" "/DChineseMessages=$chinese" apps/desktop/setup.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $setup = "$PWD/apps/desktop/artifacts/StockLLM-$($version.version)-win-x64-setup.exe"
           foreach ($file in $zip,$setup) {

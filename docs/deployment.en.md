@@ -12,10 +12,12 @@ Choose a Windows x64 build from [Releases](https://github.com/kevynf/stock-llm/r
 
 | Edition | Launch | Workspace |
 | --- | --- | --- |
-| Installer | Run `*-setup.exe` and open StockLLM from the Start menu | `%LOCALAPPDATA%\StockLLM\workspace` |
+| Installer | Run `*-setup.exe`, then use a shortcut or open `StockLLM.exe` in the installation folder | `%LOCALAPPDATA%\StockLLM\workspace` |
 | Portable | Extract `*-portable.zip` to a new writable folder and run `StockLLM.exe` | `workspace` beside the executable |
 
-The installer runs per user. Uninstalling preserves the workspace. First launch creates a SQLite database. Existing PostgreSQL workspaces are not migrated. See the [user guide](usage.en.md) to get started.
+The installer offers Simplified Chinese and English. Choose the installation folder, Start menu group, desktop shortcut and whether to launch after setup. The language choice only affects setup. Installation is per user and uninstalling preserves the workspace.
+
+First launch creates a SQLite database. Existing PostgreSQL workspaces are not migrated. See the [user guide](usage.en.md) to get started.
 
 ### Workspace and shutdown
 
@@ -25,7 +27,7 @@ The installer runs per user. Uninstalling preserves the workspace. First launch 
 | `workspace/data/` | `stockllm.db`, sessions and original documents |
 | `workspace/data/market.db` | Rebuildable market data cache |
 
-Keep `workspace` private. Closing the window leaves scheduled tasks running by default. Clear **关闭窗口后保留后台** in the tray to quit on close. Select **彻底退出** before moving the portable folder. Quitting interrupts active research.
+Keep `workspace` private. Closing the window leaves scheduled tasks running by default. Clear **关闭窗口时最小化到托盘** (Minimize to tray on close) to quit on close. Select **退出 StockLLM** (Exit StockLLM) before moving the portable folder. Quitting interrupts active research.
 
 Desktop runs the local service with bundled Bun. Personal document search uses SQLite FTS5 and can compute vector similarity locally when an embedding model is configured and authorized. Self-hosting uses Node.js, PostgreSQL and pgvector. The two workspaces are independent and do not sync.
 

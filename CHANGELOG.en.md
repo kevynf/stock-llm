@@ -15,10 +15,12 @@
 ### Windows client
 
 - Choose a per-user installer or portable ZIP. Each uses its own SQLite workspace. Uninstalling preserves your data.
+- Choose Simplified Chinese or English in setup, customize the installation folder and shortcuts, and optionally launch after installation.
 - The client loads the Agent runtime on demand and wakes the worker when a task arrives.
 
 ### Fixed
 
+- Fixed unresponsive Windows tray commands and aligned the window and sidebar icons.
 - Fixed a database shutdown timeout when quitting during a board refresh.
 
 ## [0.3.0] - 2026-10-23
