@@ -133,9 +133,12 @@ export function WorkspaceSidebar({ page, chatId, threads, onNavigate }: SidebarP
   return <>
     <Sidebar collapsible="icon" className="sidebar-motion overflow-x-clip">
       <SidebarHeader className="shrink-0">
-        <div className="flex h-10 items-center gap-2">
+        <div className="flex h-10 items-center justify-between gap-2">
+          {!compact && <div className="flex min-w-0 items-center gap-2 p-2">
+            <img src="/brand-mark.svg" alt="" className="size-4 shrink-0" />
+            <span className="truncate text-sm font-semibold">StockLLM</span>
+          </div>}
           <SidebarTrigger size="icon" aria-expanded={!compact} aria-label={toggleLabel} title={toggleLabel} />
-          {!compact && <span className="truncate text-sm font-semibold">StockLLM</span>}
         </div>
         <SidebarMenu className="gap-2">
           {navItem('chat')}

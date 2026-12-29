@@ -2,7 +2,13 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Electrobun, { app, BrowserWindow, PATHS, Tray, Utils, type ElectrobunEvent } from 'electrobun/main'
 import { connect, stopLocalService, workspace as workspaceDir } from './service.ts'
+import { setWindowIcon } from './window-icon.ts'
+import { createTrayMenu } from './tray-menu.ts'
 
+declare const __STOCKLLM_WORKSPACE__: string | null
+const iconPath = __STOCKLLM_WORKSPACE__
+  ? join(__STOCKLLM_WORKSPACE__, 'apps/desktop/icon.ico')
+  : join(PATHS.RESOURCES_FOLDER, 'app.ico')
 const checkStartup = process.env.STOCKLLM_DESKTOP_CHECK === '1'
 const lifetime = new AbortController()
 let workspace: BrowserWindow | undefined
@@ -27,26 +33,18 @@ function failStartup(detail: string) {
 }
 
 function createTray() {
-  const tray = new Tray({ title: 'StockLLM', image: join(PATHS.RESOURCES_FOLDER, 'app.ico'), template: false })
+  const tray = new Tray({ title: 'StockLLM', image: iconPath, template: false })
   if (!tray.visible) return
-  function updateMenu() {
-    tray.setMenu([
-      { type: 'normal', label: '显示工作台', action: 'show' },
-      { type: 'normal', label: '关闭窗口后保留后台', action: 'background', checked: keepRunning },
-      { type: 'divider' },
-      { type: 'normal', label: '彻底退出', action: 'quit' },
-    ])
-  }
   try {
-    updateMenu()
-    tray.on('tray-clicked', event => {
-      const { action } = (event as { data: { action: string } }).data
+    const showMenu = createTrayMenu()
+    tray.on('tray-clicked', () => {
+      if (lifetime.signal.aborted) return
+      const action = showMenu(keepRunning)
       if (action === 'quit') {
         quit()
       } else if (action === 'background') {
         keepRunning = !keepRunning
-        updateMenu()
-      } else {
+      } else if (action === 'show') {
         void showWorkspace()
       }
     })
@@ -87,6 +85,7 @@ function openWorkspace(origin: string, token?: string) {
     preload: token ? `if (window === window.top && location.origin === ${JSON.stringify(origin)}) window.__STOCKLLM_TOKEN__ = ${JSON.stringify(token)}` : null,
   })
   workspace = window
+  setWindowIcon(window, iconPath)
   if (checkStartup) {
     let verified = false
     const marker = crypto.randomUUID()
