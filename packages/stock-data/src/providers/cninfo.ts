@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { MarketCache } from '../cache.js'
 import { days, fetchUrl, gaps, marketDate, shanghai, shift, version, type PdfReader, type SdkQuery } from '../common.js'
 import { DataError, type DataProvider, type Queries, type Result } from '../contracts.js'
@@ -53,6 +54,45 @@ async function download(notice:Notice,signal:AbortSignal,parse:PdfReader):Promis
   throw new DataError(502,'巨潮公告正文地址无法核实')
 }
 
+const directory = z.object({ stockList: z.array(z.object({ code:z.string(), orgId:z.string() })) })
+const catalog = z.object({
+  totalAnnouncement:z.number().int().min(0).max(20000),
+  announcements:z.array(z.object({
+    secCode:z.string(), announcementId:z.string().regex(/^\d+$/),
+    announcementTime:z.number().int(), announcementTitle:z.string().trim().min(1),
+  })).nullable(),
+})
+
+async function publicNotices(code:string,first:string,last:string,signal:AbortSignal) {
+  const base = 'https://www.cninfo.com.cn/new/'
+  const response = await fetchUrl(new URL('data/szse_stock.json',base),signal)
+  const {stockList} = directory.parse(JSON.parse((await readBytes(response,limit)).toString()))
+  const orgId = stockList.find(item => item.code === code)?.orgId
+  if (!orgId) throw new DataError(502,'巨潮证券目录未找到该代码')
+  const rows = new Map<string,Record<string,unknown>>()
+  let total = 0
+  for (let page=1;page===1 || rows.size<total;page++) {
+    const body = new URLSearchParams({
+      pageNum:String(page),pageSize:'30',column:'szse',tabName:'fulltext',stock:code+','+orgId,
+      seDate:first+'~'+last,isHLtitle:'false',
+    })
+    const result = await fetchUrl(new URL('hisAnnouncement/query',base),signal,{method:'POST',body})
+    const data = catalog.parse(JSON.parse((await readBytes(result,limit)).toString()))
+    if (page>1 && data.totalAnnouncement!==total) throw new DataError(502,'巨潮公告目录在查询期间发生变化')
+    total = data.totalAnnouncement
+    const previous = rows.size
+    for (const item of data.announcements ?? []) {
+      const day = shanghai(new Date(item.announcementTime)).slice(0,10)
+      if (item.secCode!==code || day<first || day>last) throw new DataError(502,'巨潮公告超出本次查询范围')
+      const url = new URL('disclosure/detail',base)
+      url.search = new URLSearchParams({stockCode:code,orgId,announcementId:item.announcementId,announcementTime:day}).toString()
+      rows.set(item.announcementId,{代码:code,公告时间:day,公告标题:item.announcementTitle,公告链接:url.href})
+    }
+    if (rows.size>total || (rows.size<total && previous===rows.size)) throw new DataError(502,'巨潮公告分页不完整')
+  }
+  return [...rows.values()]
+}
+
 export function cninfoProvider(cache:MarketCache,query:SdkQuery,adapter:string,parse:PdfReader):DataProvider {
   function list(code:string,asOf:string,signal:AbortSignal) {
     return cache.serial(`disclosures:${code}`,signal,async () => {
@@ -63,7 +103,14 @@ export function cninfoProvider(cache:MarketCache,query:SdkQuery,adapter:string,p
         Date.now()-Date.parse(entry.fetched_at) < 1800000).map(entry => [entry.day,true]))
       for (const group of gaps(dates,valid)) {
         const first=group[0], last=group.at(-1)!
+        let source = '巨潮资讯 · '+adapter
         const rows = await query('notices',{symbol:code,start_date:first.replaceAll('-',''),end_date:last.replaceAll('-','')},signal)
+          .catch(error => {
+            signal.throwIfAborted()
+            if (adapter !== 'AKShare') throw error
+            source = '巨潮资讯'
+            return publicNotices(code,first,last,signal)
+          })
         for (const day of group) if (!data.has(day)) data.set(day,{})
         for (const row of rows) {
           if (!('公告标题' in row && '公告链接' in row && '公告时间' in row)) throw new DataError(502,'公告字段不完整')
@@ -74,7 +121,7 @@ export function cninfoProvider(cache:MarketCache,query:SdkQuery,adapter:string,p
           const parsed = URL.parse(url)
           if (!published || published < first || published > last || !title || !parsed || !/^https?:$/.test(parsed.protocol)) continue
           const hash = version([code,parsed.searchParams.get('announcementId') || url,title,published])
-          data.get(published)![hash] = {title,url,published_at:published,source:`巨潮资讯 · ${adapter}`,version:hash}
+          data.get(published)![hash] = {title,url,published_at:published,source,version:hash}
         }
         await cache.save(code,group.map(day => ({namespace:'disclosures',day,payload:data.get(day)})))
       }

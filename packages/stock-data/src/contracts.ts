@@ -52,6 +52,11 @@ export const shapes = {
     }).optional(),
     candidates: z.array(z.object({
       code: symbol, name: z.string(), price: z.number(), change_pct: z.number(), passed: z.number(), concerns: z.number(),
+      trading_day: z.iso.date(), price_day: z.iso.date(),
+      metrics: z.record(z.string(),z.number().finite()),
+      ranks: z.record(z.string(),z.number().int().positive()),
+      rank: z.number().int().positive(),
+      comparison: z.string().optional(),
       report: z.object({ period: z.iso.date(), published_at: z.iso.date(), updated_at: z.iso.date().optional(), version: z.string().min(1) }).optional(),
       checks: z.array(z.object({ label: z.string(), reason: z.string(), state: z.string() })),
       evidence: z.array(z.object({ title: z.string(), value: z.string(), as_of: z.iso.date(), source: z.string() })),

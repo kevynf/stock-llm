@@ -41,7 +41,7 @@ export function nativeRoutes(options:Options):DataRoutes {
         message:ready ? '已配置，实际可用性以查询结果为准' : '需要数据插件。可使用 Windows 便携版或配置 STOCKLLM_PYTHON。',
       })
       return [status('spot',adapter,'证券目录与行情',!!options.akTools || sdk.akshare),
-        status('disclosures',adapter,'巨潮公告目录',!!options.akTools || sdk.akshare),
+        status('disclosures',options.akTools ? adapter : '巨潮资讯','巨潮公告目录',true),
         status('bars','BaoStock','不复权日线与交易日历',sdk.baostock),
         status('pdf','pypdf','本地文档文字提取',sdk.pypdf)]
     },
@@ -56,6 +56,6 @@ export function nativeRoutes(options:Options):DataRoutes {
     financials:statements,
     disclosures:news,
     'disclosure-page':news,
-    selection:screeningProvider(universe),
+    selection:screeningProvider(universe,history),
   }
 }

@@ -11,7 +11,7 @@
 - **Research chat** — Compare companies for the same reporting period, check sources and disclosure dates, and ask about a selected price range.
 - **Board** — Save metrics and charts from chat to the drawer, then drag them onto the board. The board refreshes while chat preserves the original snapshot.
 - **Automation** — Schedule recurring reviews or disclosure tracking in chat. Run a trial before confirming. Incomplete data leaves the last valid result intact.
-- **Stock screening** — Review rankings, sample coverage and exclusions. Reuse the strategy for future reviews.
+- **Stock screening** — Review strategy and metric rankings, ties and reasons for exclusions. Reuse the strategy for future reviews.
 - **Knowledge and tools** — Search authorized PDFs, Markdown and text files. Extend research methods and tools with Skills and MCP.
 
 ### Windows client
