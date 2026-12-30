@@ -103,6 +103,7 @@ export function Composer({ chatId, automationId, initialIntent, initialCodes, la
   const direct = intent === 'research' || intent === 'screen' || intent === 'compare' ? intent : undefined
   const showDirect = !latest && direct
   const automation = intent === 'automation'
+  const submitLabel = automation ? '生成草稿' : direct && actions[direct].button
   const welcome = !latest && !direct && !automation
   const watchlist = automation && (study.watchlist ?? study.prompt.includes('自选'))
   const automationStudy = { ...study, watchlist }
@@ -172,6 +173,7 @@ export function Composer({ chatId, automationId, initialIntent, initialCodes, la
     : (!automation && companyLimitIssue(study.codes.length)) || documentLimitIssue(study, files.length)
   const budgetIssue = outputBudgetIssue(study.max_output_tokens)
   const disabled = Boolean(!prompt || send.pending || missing || budgetIssue || onStop || (automation && automationScope.issue))
+  const SubmitIcon = send.pending ? Spinner : ArrowUp
   const submit = () => {
     if (disabled) return
     send.submit({
@@ -334,14 +336,15 @@ export function Composer({ chatId, automationId, initialIntent, initialCodes, la
                 <SelectTrigger size="sm" aria-label="任务类型"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectGroup>{intentItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectGroup></SelectContent>
               </Select>}
-              {onStop ? <InputGroupButton size="sm" variant="secondary" className="ml-auto" disabled={stopping} onClick={onStop}>
-                {stopping ? <Spinner data-icon="inline-start" /> : <Square data-icon="inline-start" />}停止
+              {onStop ? <InputGroupButton size="icon-sm" variant="secondary" className="ml-auto" disabled={stopping} onClick={onStop}
+                aria-label="停止研究" title="停止研究">
+                {stopping ? <Spinner /> : <Square />}
               </InputGroupButton> : <Tooltip>
                 <TooltipTrigger
-                  render={<InputGroupButton className="ml-auto" type="submit" variant="default" size={direct || automation ? 'sm' : 'icon-sm'} disabled={disabled} focusableWhenDisabled />}
-                  aria-label={automation ? '生成草稿' : direct ? actions[direct].button : '发送问题'}
+                  render={<InputGroupButton className="ml-auto" type="submit" variant="default" size={submitLabel ? 'sm' : 'icon-sm'} disabled={disabled} focusableWhenDisabled />}
+                  aria-label={submitLabel ?? '发送问题'}
                 >
-                  {send.pending ? <Spinner data-icon="inline-start" /> : <ArrowUp data-icon="inline-start" />}{automation ? '生成草稿' : direct && actions[direct].button}
+                  <SubmitIcon data-icon={submitLabel ? 'inline-start' : undefined} />{submitLabel}
                 </TooltipTrigger>
                 <TooltipContent>{automation ? '生成待确认的草稿' : '发送问题'}，Shift + Enter 换行</TooltipContent>
               </Tooltip>}
@@ -351,7 +354,7 @@ export function Composer({ chatId, automationId, initialIntent, initialCodes, la
       </FieldGroup>
       {missing && <p role="status" className="text-sm text-muted-foreground">{missing}{!showDirect && direct && '请在研究范围中选择。'}</p>}
       {budgetIssue && <FieldError>{budgetIssue}请在高级设置中修改。</FieldError>}
-      {send.pending && <p role="status" className="text-xs text-muted-foreground">{files.length ? '正在提交附件与问题…' : '正在提交研究…'}</p>}
+      {send.pending && <p role="status" className="sr-only">{files.length ? '正在提交附件与问题…' : '正在提交研究…'}</p>}
     </form>
     {welcome && <div className="mt-1 grid grid-cols-2 gap-2 self-center sm:flex sm:flex-wrap sm:justify-center">
       {Object.entries(actions).map(([key, { icon: Icon }]) => <Button key={key} variant="outline" size="sm" onClick={() => selectIntent(key as Intent)}>

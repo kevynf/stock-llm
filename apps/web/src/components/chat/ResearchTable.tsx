@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
-import { flexRender, getCoreRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
+import { useMemo, useState, type ReactNode } from 'react'
+import { flexRender, getCoreRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type ColumnDef, type Header, type Table as TableInstance } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, MessageCirclePlus, Star } from 'lucide-react'
-import type { Block, DataRow, WidgetMetric } from '@stockllm/contracts'
+import type { Block, CalculationTable, DataRow, WidgetMetric } from '@stockllm/contracts'
 import { RequestError } from '@/components/management/Management'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
@@ -24,10 +24,10 @@ export default function ResearchTable({ block, sources, run, ask }: FinancialPro
   const columns = useMemo<ColumnDef<DataRow>[]>(() => [
     { accessorKey: 'name', header: '公司', cell: ({ row }) => <>
       <span className="font-medium">{row.original.name}</span>
-      <div className="text-xs text-muted-foreground">{row.original.code}</div>
+      {row.original.name !== row.original.code && <div className="text-xs text-muted-foreground">{row.original.code}</div>}
     </> },
     { id: 'period', accessorFn: row => row.as_of ?? row.period, header: screening ? '筛选日' : '报告期' },
-    ...(screening && block.rows.some(row => row.as_of) ? [{
+    ...(screening && block.rows.some(row => row.as_of && row.period) ? [{
       id: 'report', header: '财报期', accessorFn: (row: DataRow) => row.as_of && row.period || '—',
     }] : []),
     ...block.columns.map((column): ColumnDef<DataRow> => {
@@ -72,15 +72,7 @@ export default function ResearchTable({ block, sources, run, ask }: FinancialPro
       <Table className="tabular-nums">
         <TableHeader>{table.getHeaderGroups().map(group => <TableRow key={group.id}>
           <TableHead><Checkbox aria-label="全选本页" checked={table.getIsAllPageRowsSelected()} indeterminate={table.getIsSomePageRowsSelected()} onCheckedChange={checked => table.toggleAllPageRowsSelected(checked)} /></TableHead>
-          {group.headers.map(header => {
-            const sorted = header.column.getIsSorted()
-            const Icon = sorted === 'asc' ? ArrowUp : ArrowDown
-            return <TableHead key={header.id} aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}>
-              <Button variant="ghost" size="xs" onClick={header.column.getToggleSortingHandler()}>
-                {flexRender(header.column.columnDef.header, header.getContext())}{sorted && <Icon data-icon="inline-end" />}
-              </Button>
-            </TableHead>
-          })}
+          {group.headers.map(header => <SortHead key={header.id} header={header} />)}
           <TableHead>依据</TableHead>
           <TableHead>自选</TableHead>
         </TableRow>)}</TableHeader>
@@ -120,11 +112,7 @@ export default function ResearchTable({ block, sources, run, ask }: FinancialPro
           kind:'financials',metric:selectedMetric,codes:boardCodes,data_mode:run.data_mode,
         }}} />
       </>}
-      {table.getPageCount() > 1 && <>
-        <Button size="xs" variant="outline" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>上一页</Button>
-        <span className="tabular-nums">{table.getState().pagination.pageIndex + 1} / {table.getPageCount()}</span>
-        <Button size="xs" variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>下一页</Button>
-      </>}
+      <Pages table={table} />
       <Button size="sm" variant="outline" disabled={!selected.length || Boolean(issue)} onClick={() => ask({
         run, codes:selectedCodes, selection:`${block.title}中的${subject}`,
         evidenceIds:[...new Set(selected.flatMap(row => row.evidence_ids))],
@@ -132,5 +120,72 @@ export default function ResearchTable({ block, sources, run, ask }: FinancialPro
         <MessageCirclePlus data-icon="inline-start" />选中追问
       </Button>
     </CardFooter>
+  </Card>
+}
+
+function SortHead<T>({header}:{header:Header<T,unknown>}) {
+  const sorted = header.column.getIsSorted()
+  const Icon = sorted === 'asc' ? ArrowUp : ArrowDown
+  const title = flexRender(header.column.columnDef.header,header.getContext())
+  return <TableHead aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}>
+    {header.column.getCanSort() ? <Button variant="ghost" size="xs" onClick={header.column.getToggleSortingHandler()}>
+      {title}{sorted && <Icon data-icon="inline-end" />}
+    </Button> : title}
+  </TableHead>
+}
+
+function Pages<T>({table}:{table:TableInstance<T>}) {
+  return table.getPageCount() > 1 ? <>
+    <Button size="xs" variant="outline" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>上一页</Button>
+    <span className="tabular-nums">{table.getState().pagination.pageIndex + 1} / {table.getPageCount()}</span>
+    <Button size="xs" variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>下一页</Button>
+  </> : null
+}
+
+export function ScriptTable({result,children}:{result:CalculationTable;children?:ReactNode}) {
+  const {rows,sort} = result
+  const columns = useMemo(()=>Array.from(new Set(rows.flatMap(row=>Object.keys(row)))).map((key):ColumnDef<Record<string,unknown>>=>{
+    const read = (row:Record<string,unknown>)=>Object.hasOwn(row,key) ? row[key] ?? undefined : undefined
+    const values = rows.map(read).filter(value=>value !== undefined)
+    const kinds = new Set(values.map(value=>typeof value))
+    const percentage = result.percentages?.includes(key) ?? values.every(value=>
+      typeof value === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)[%％]$/.test(value))
+    return {
+      id:'field-'+key, header:()=>key, accessorFn:row=>{
+        const value = read(row)
+        return percentage && typeof value === 'string' ? Number(value.slice(0,-1)) : value
+      },
+      enableSorting:kinds.size === 1 && !kinds.has('object'),
+      sortingFn:'basic',sortUndefined:'last',
+      cell:({row})=>{
+        const value = read(row.original)
+        if (value === undefined) return '—'
+        if (typeof value !== 'object') return String(value)
+        return <details><summary className="cursor-pointer">{Array.isArray(value) ? value.length+' 项' : '明细'}</summary>
+          <pre className="max-h-48 max-w-80 overflow-auto text-xs">{JSON.stringify(value,null,2)}</pre></details>
+      },
+    }
+  }),[rows,result.percentages])
+  const table = useReactTable({
+    data:rows,columns,getCoreRowModel:getCoreRowModel(),getSortedRowModel:getSortedRowModel(),
+    getPaginationRowModel:getPaginationRowModel(),
+    initialState:{sorting:sort ? [{id:'field-'+sort.by,desc:sort.direction==='desc'}] : []},
+  })
+  return <Card size="sm" className="min-w-0">
+    <CardHeader>
+      <CardTitle>计算结果 {children}</CardTitle>
+      <CardDescription>{rows.length} 条记录{columns.some(column=>column.enableSorting) && ' · 点击列名排序'}</CardDescription>
+    </CardHeader>
+    <CardContent className="min-w-0">
+      <Table className="tabular-nums">
+        <TableHeader>{table.getHeaderGroups().map(group=><TableRow key={group.id}>
+          {group.headers.map(header=><SortHead key={header.id} header={header} />)}
+        </TableRow>)}</TableHeader>
+        <TableBody>{table.getRowModel().rows.map(row=><TableRow key={row.id}>
+          {row.getVisibleCells().map(cell=><TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell,cell.getContext())}</TableCell>)}
+        </TableRow>)}</TableBody>
+      </Table>
+    </CardContent>
+    {table.getPageCount()>1 && <CardFooter className="gap-2"><Pages table={table} /></CardFooter>}
   </Card>
 }

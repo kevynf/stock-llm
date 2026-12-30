@@ -92,18 +92,19 @@ function ChatContent({ chatId, targetRunId, jump, initialIntent, codes, title, m
   const jumped = useRef('')
   const target = runsById.get(targetRunId)
   const targetId = target?.id
+  const targetMessage = target && isActive(target) ? target.id : `${targetId}-result`
   const hasNotification = Boolean(target?.automation_id && !target.trial && (target.status === 'complete' || target.status === 'failed'))
   useEffect(() => {
     if (!targetId) { jumped.current = ''; return }
     const key = `${targetId}/${jump}`
     if (jumped.current === key) return
     const frame = requestAnimationFrame(() => {
-      if (!scrollToMessage(`${targetId}-result`, { align: 'start', behavior: 'instant' })) return
+      if (!scrollToMessage(targetMessage, { align: 'start', behavior: 'instant' })) return
       jumped.current = key
       if (hasNotification) void markResultRead(client, targetId)
     })
     return () => cancelAnimationFrame(frame)
-  }, [client, targetId, jump, hasNotification, scrollToMessage])
+  }, [client, targetId, targetMessage, jump, hasNotification, scrollToMessage])
 
   const cancel = useMutation({
     mutationFn: (id: string) => request<Run>(`/api/v1/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' }),
@@ -145,7 +146,7 @@ function ChatContent({ chatId, targetRunId, jump, initialIntent, codes, title, m
         {thread.error && <RequestError error={thread.error} retry={() => void thread.refetch()} />}
         <MessageScroller className="flex-1">
           <MessageScrollerViewport aria-label="研究对话">
-            <MessageScrollerContent className="mx-auto w-full max-w-6xl px-4 pt-4 pb-8 sm:px-6">
+            <MessageScrollerContent className="mx-auto w-full max-w-4xl px-4 pt-4 pb-8 sm:px-6">
               {runs.map(run => <ResearchTurn key={run.id} run={run} ask={setFollowUp} onOpenChat={onOpenChat}
                 trial={trials.get(run.id)} draftId={draftsByTrial.get(run.id)} />)}
             </MessageScrollerContent>

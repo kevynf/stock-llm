@@ -24,6 +24,7 @@
 
 ### Fixed
 
+- Centered the send icon and kept the input area in place when submitting a question.
 - Fixed unresponsive Windows tray commands and aligned the window and sidebar icons.
 - Fixed a database shutdown timeout when quitting during a board refresh.
 

@@ -2,7 +2,7 @@ import { lazy, memo, useMemo, useState, type ReactNode } from 'react'
 import { AsyncContent } from '@/components/AsyncContent'
 import { useDocuments } from '@/hooks/use-documents'
 import { Activity, CalendarClock, Check, CircleAlert, FileText, MessageCirclePlus, Wrench } from 'lucide-react'
-import type { Bar, Block, Evidence, Run, RunEvent } from '@stockllm/contracts'
+import type { Bar, Block, Run, RunEvent } from '@stockllm/contracts'
 import { isActive, runLabel, runPath, useRunStream } from '@/hooks/use-run-stream'
 import { formatDataTime } from '@/lib/date'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -18,7 +18,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
 import type { FollowUp } from './Composer'
 import { DecisionCard, type TrialProps } from './DecisionCard'
-import { Citations, evidenceById, EvidenceSheet, SourceList, type Sources } from './Evidence'
+import { CalculationResults, Citations, evidenceById, EvidenceSheet, SourceList, type Sources } from './Evidence'
 import { Metrics, ResearchChart } from './ResearchData'
 import { RunReview } from './RunReview'
 import { ChatWidget } from '@/components/widgets/WidgetContent'
@@ -146,12 +146,13 @@ function validBlock(block: Block) {
 }
 
 function Blocks({ run, ask, onOpenChat, trial }: TurnProps) {
-  const [selected, setSelected] = useState<Evidence>()
+  const [selectedId, setSelectedId] = useState<string>()
   const blocks = useMemo(() => run.blocks.map(block => validBlock(block) ? block : null), [run.blocks])
   const sources: Sources = {
     evidence: useMemo(() => evidenceById(blocks), [blocks]),
-    show: setSelected,
+    show: source => setSelectedId(source.id),
   }
+  const selected = selectedId && sources.evidence.get(selectedId)
   const elements: ReactNode[] = []
   for (let index = 0; index < blocks.length; index++) {
     const block = blocks[index]
@@ -161,12 +162,17 @@ function Blocks({ run, ask, onOpenChat, trial }: TurnProps) {
     }
     switch (block.type) {
       case 'text':
+        if (/<system>/i.test(block.text)) {
+          elements.push(<Alert key={index}><CircleAlert /><AlertDescription>这条回答混入了模型内部内容，已隐藏正文。仍可查看原始来源。</AlertDescription></Alert>)
+          break
+        }
         elements.push(<Bubble variant="ghost" className="w-full" key={index}>
           <BubbleContent className="w-full">
             <AsyncContent fallback={<Skeleton className="h-6 w-2/3" />}
               unavailable={<p className="whitespace-pre-wrap wrap-anywhere">{block.text}</p>}>
               <MarkdownMessage content={block.text} allowImages={false}
-                citation={id => <sup><Citations ids={[id]} sources={sources} /></sup>} />
+                citation={id => <Citations inline ids={[id]} sources={sources} />}
+                references={!isActive(run) ? (ids,hasTable) => <CalculationResults ids={ids} hasTable={hasTable} sources={sources} /> : undefined} />
             </AsyncContent>
           </BubbleContent>
         </Bubble>)
@@ -203,7 +209,7 @@ function Blocks({ run, ask, onOpenChat, trial }: TurnProps) {
   return <>
     {elements}
     <SourceList sources={sources} />
-    {selected && sources.evidence.has(selected.id) && <EvidenceSheet source={selected} onClose={() => setSelected(undefined)} />}
+    {selected && <EvidenceSheet source={selected} evidence={sources.evidence} runId={run.id} onClose={() => setSelectedId(undefined)} />}
   </>
 }
 
@@ -225,8 +231,8 @@ export const ResearchTurn = memo(function ResearchTurn({ run, ask, onOpenChat, t
     </MessageScrollerItem>
     <MessageScrollerItem messageId={`${run.id}-result`}>
       <Message>
-        <MessageContent className="gap-4">
-          <MessageHeader className="flex-wrap gap-2">
+        <MessageContent className="gap-3">
+          <MessageHeader className="flex-wrap gap-2 px-0">
             <img src="/brand-mark.svg" alt="" className="size-4" />
             <span>StockLLM</span>
             <span>{formatDataTime(run.created_at)}</span>
@@ -241,8 +247,7 @@ export const ResearchTurn = memo(function ResearchTurn({ run, ask, onOpenChat, t
           <RunTrace run={run} reconnecting={reconnecting} />
           <Blocks run={run} ask={ask} onOpenChat={onOpenChat} trial={trial} />
           {run.error && <Alert variant="destructive"><AlertTitle>研究未能完成</AlertTitle><AlertDescription>{run.error}</AlertDescription></Alert>}
-          {!isActive(run) && run.status !== 'waiting' && <MessageFooter className="flex-wrap gap-1">
-            {backToDraft}
+          {!isActive(run) && run.status !== 'waiting' && <MessageFooter className="flex-wrap gap-1 px-0">
             <Button size="xs" variant="ghost" onClick={() => ask({ run, codes: run.codes, selection: `“${run.prompt}”的研究结果` })}>
               <MessageCirclePlus data-icon="inline-start" />继续追问
             </Button>

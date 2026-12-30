@@ -3,6 +3,7 @@ import { ArrowUpRight, Search } from 'lucide-react'
 import type { Run } from '@stockllm/contracts'
 import { EmptyState } from '@/components/EmptyState'
 import { evidenceById, EvidenceSheet } from '@/components/chat/Evidence'
+import { evidencePreview } from '@/components/chat/calculation'
 import { formatDataTime } from '@/lib/date'
 import { runPath } from '@/hooks/use-run-stream'
 import { outputBudget } from '@/lib/study'
@@ -61,7 +62,7 @@ function EvidenceChanges({ earlier, later }: { earlier: Run; later: Run }) {
         <ItemContent className="min-w-0 basis-52">
           <ItemTitle className="max-w-full"><span className="truncate" title={item.title}>{item.title}</span></ItemTitle>
           <ItemDescription className="wrap-anywhere">{[item.code, item.source, item.published_at].filter(Boolean).join(' · ')}</ItemDescription>
-          <ItemDescription className="wrap-anywhere">{item.text}</ItemDescription>
+          <ItemDescription className="wrap-anywhere">{evidencePreview(item)}</ItemDescription>
         </ItemContent>
         <ItemActions className="flex-wrap">
           {before.has(item.id) && <Button variant="outline" size="sm" onClick={() => setSelection({ id: item.id, side: 'before' })}>查看前次</Button>}
@@ -69,7 +70,7 @@ function EvidenceChanges({ earlier, later }: { earlier: Run; later: Run }) {
         </ItemActions>
       </Item>)}
     </ItemGroup>
-    {source && <EvidenceSheet source={source} onClose={() => setSelection(undefined)} />}
+    {source && <EvidenceSheet source={source} evidence={selection.side === 'before' ? before : after} runId={selection.side === 'before' ? earlier.id : later.id} onClose={() => setSelection(undefined)} />}
   </>
 }
 
