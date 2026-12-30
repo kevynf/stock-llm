@@ -13,7 +13,7 @@ import { research, researchPrompt } from './research.js'
 import { AgentError, agentDir } from './resources.js'
 
 function visibleText(key: string) {
-  const tags = ['<think>', '<thinking>', '<reasoning>']
+  const tags = ['<think>', '<thinking>', '<reasoning>', '<system>']
   const secret = key.trim().length >= 8 ? key.trim() : ''
   let prefix = ''
   let closing = ''
@@ -55,7 +55,13 @@ function assistantText(message: AssistantMessage) {
   return message.content.filter(part => part.type === 'text').map(part => part.text).join('')
 }
 
-async function runSession(options: AgentOptions, session: AgentSession, labels: Map<string, string>): Promise<AgentResult> {
+interface Limits {
+  calls: number
+  maxCalls: number
+  blocked?: boolean
+}
+
+async function runSession(options: AgentOptions, session: AgentSession, labels: Map<string, string>, limits: Limits): Promise<AgentResult> {
   let tail = Promise.resolve()
   let failure: AgentError | undefined
   let last: AssistantMessage | undefined
@@ -86,6 +92,7 @@ async function runSession(options: AgentOptions, session: AgentSession, labels: 
   }
 
   const stream = session.agent.streamFunction
+  const limitReached = new AgentError('本轮模型步数已用完。',422)
   session.agent.streamFunction = async (model, context, settings) => {
     await accounting
     options.signal.throwIfAborted()
@@ -95,13 +102,23 @@ async function runSession(options: AgentOptions, session: AgentSession, labels: 
     } else if (output >= budget) {
       failure = exhausted()
     } else if (++steps > options.maxSteps) {
-      failure = new AgentError('本轮已达到模型调用上限，请缩小研究范围或提高步数。', 422)
+      failure = limitReached
     }
     if (failure) throw failure
+    if (limits.calls >= limits.maxCalls) {
+      context = { ...context, messages: context.messages.map(message => message.role === 'system'
+        ? { ...message, toolsAdded: undefined, toolsRemoved: undefined } : message) }
+    }
+    if (steps === options.maxSteps || limits.calls >= limits.maxCalls) {
+      const instruction = limits.calls >= limits.maxCalls
+        ? '工具预算已用完，请根据已有资料回答并说明缺口。'
+        : '这是最后一次模型调用。已有资料足够时直接回答，缺少必要证据时可继续取数，但之后无法再总结。'
+      context = { ...context, messages: [...context.messages, { role: 'user', content: instruction, timestamp: Date.now() }] }
+    }
     const response = await stream(model, context, {
       ...settings,
       maxTokens: Math.min(settings?.maxTokens ?? 4096, 4096, budget - output),
-      maxRetries: 0,
+      maxRetries: 1,
       signal: settings?.signal ? AbortSignal.any([settings.signal, options.signal]) : options.signal,
     })
     accounting = response.result().then(({ usage, stopReason }) => {
@@ -159,12 +176,15 @@ async function runSession(options: AgentOptions, session: AgentSession, labels: 
   try {
     await session.prompt(options.prompt, { expandPromptTemplates: false })
   } catch (error) {
-    throw failure ?? error
+    if (failure !== limitReached) throw failure ?? error
   } finally {
     await accounting
     await tail
   }
   options.signal.throwIfAborted()
+  if (failure === limitReached) {
+    return { text:'', model:options.model, usage:usageSummary(), limited:'已用完模型步数，未能生成完整总结。请查看本轮已取得的资料。' }
+  }
   if (failure) throw failure
   if (aborted || last?.stopReason === 'aborted') throw new AgentError('本轮研究已中止。', 409)
   if (!last || last.stopReason !== 'stop' || last.content.some(part => part.type === 'toolCall')) throw modelFailure(last)
@@ -172,6 +192,7 @@ async function runSession(options: AgentOptions, session: AgentSession, labels: 
   if (!text) throw modelFailure(last)
   return {
     text,
+    limited: limits.blocked ? '工具调用超出预算，本轮结论仅基于已取得的资料。' : undefined,
     model: last.responseModel && /^[\w./:-]{1,200}$/.test(last.responseModel) ? last.responseModel : last.model,
     usage: usageSummary(),
   }
@@ -179,13 +200,16 @@ async function runSession(options: AgentOptions, session: AgentSession, labels: 
 
 export async function execute(options: AgentOptions, file: string): Promise<AgentResult> {
   const { model, modelRuntime } = await resolveModel(options)
-  const { tools, context, normalize, autonomous } = await research(options)
+  const { tools, context, normalize, autonomous, financeRequests } = await research(options)
   const labels = new Map(tools.map(tool => [tool.name, tool.label]))
   const extensions = await mcpExtensions(options.mcp, labels)
-  let calls = 0
-  let exceeded = false
-  let unverified = false
+  const limits: Limits = {calls:0, maxCalls:options.maxToolCalls ?? 50}
+  let warning: string | undefined
+  const widgetText: string[] = []
   const failedQueries = new Set<string>()
+  let calculationFailed = false
+  let attemptedFinance = false
+  let rejectedFinance = false
   const policy: ExtensionFactory = pi => {
     pi.on('before_agent_start', () => ({ systemPrompt: researchPrompt }))
     pi.on('context', event => {
@@ -200,16 +224,28 @@ export async function execute(options: AgentOptions, file: string): Promise<Agen
       }
       return { messages: messages.filter((item, index) =>
         index >= current || item.role === 'user' ||
-        (item.role === 'assistant' && item.stopReason === 'stop' && item.content.every(part => part.type === 'text'))) }
+        (item.role === 'assistant' && item.stopReason === 'stop' && item.content.every(part => part.type === 'text') &&
+          !/<system>/i.test(assistantText(item)))) }
     })
     pi.on('tool_call', event => {
       if (options.signal.aborted || !labels.has(event.toolName)) return { block: true, reason: '此操作未获授权。' }
-      if (++calls > options.maxSteps) {
-        exceeded = true
+      const cost = event.toolName === 'finance' && event.input.kind === 'bars' && Array.isArray(event.input.codes)
+        ? Math.max(1,event.input.codes.length) : 1
+      if (limits.calls + cost > limits.maxCalls) {
+        limits.blocked = true
         return { block: true, reason: '已达到工具调用上限。' }
       }
+      limits.calls += cost
     })
-    pi.on('tool_result', ({ toolName, input, isError }) => {
+    pi.on('tool_result', ({ toolName, toolCallId, input, isError }) => {
+      if (toolName === 'calculate') calculationFailed = isError
+      if (toolName === 'finance') {
+        if (!financeRequests.delete(toolCallId)) {
+          rejectedFinance = true
+          return
+        }
+        attemptedFinance = true
+      }
       if (!toolName.startsWith('mcp__') && !['finance', 'search_knowledge', 'present_widget'].includes(toolName)) return
       const key = JSON.stringify([toolName, Object.entries(input).sort(([a], [b]) => a.localeCompare(b))])
       if (isError) failedQueries.add(key)
@@ -220,17 +256,31 @@ export async function execute(options: AgentOptions, file: string): Promise<Agen
       if (message.stopReason === 'error') {
         return { message: { ...message, errorMessage: modelFailure(message).message, diagnostics: undefined } }
       }
-      if (message.stopReason === 'stop' && !message.content.some(part => part.type === 'toolCall')) {
-        const raw = visibleText(options.apiKey)(assistantText(message), true)
-        const answer = normalize(raw, failedQueries.size > 0)
-        unverified = answer.unverified
+      const calls = message.content.filter(part => part.type === 'toolCall')
+      if (calls.length && calls.every(call => call.name === 'present_widget')) {
+        const text = visibleText(options.apiKey)(assistantText(message), true).trim()
+        if (text) widgetText.push(text)
+      }
+      if (message.stopReason === 'stop' && !calls.length) {
+        const output = assistantText(message)
+        const raw = visibleText(options.apiKey)(output, true)
+        if (!raw.trim() && /<system>/i.test(output)) {
+          warning = '本轮未取得可用的研究正文。'
+          return { message: { ...message, content: [{ type: 'text', text: '模型没有返回可安全展示的正文。已保留本轮来源，请重新提问。' }], diagnostics: undefined } }
+        }
+        const parts = [...new Set([...widgetText, raw.trim()])].filter(Boolean)
+        const answer = normalize(parts.join('\n\n'))
+        if (calculationFailed) warning = '最后一次脚本计算失败，相关推算未经程序验证。'
+        else if (failedQueries.size || (rejectedFinance && !attemptedFinance)) warning = '本轮有查询失败，请核对可用来源。'
+        else if (answer.unverified) warning = '部分引用未能核实，请核对原始来源。'
         return { message: { ...message, content: [{ type: 'text', text:answer.text }], diagnostics: undefined } }
       }
     })
   }
 
-  const cwd = path.join(agentDir(), 'pi')
-  await mkdir(cwd, { recursive: true, mode: 0o700 })
+  const piHome = path.join(agentDir(), 'pi')
+  const cwd = options.workspace?.cwd ?? piHome
+  await mkdir(piHome, { recursive: true, mode: 0o700 })
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
   const settingsManager = SettingsManager.inMemory({
     cacheWarming: 'off',
@@ -240,7 +290,7 @@ export async function execute(options: AgentOptions, file: string): Promise<Agen
   if (options.maxOutputTokens !== undefined) settingsManager.setCompactionEnabled(false)
   const resourceLoader = new DefaultResourceLoader({
     cwd,
-    agentDir: cwd,
+    agentDir: piHome,
     settingsManager,
     noExtensions: true,
     noContextFiles: true,
@@ -256,7 +306,7 @@ export async function execute(options: AgentOptions, file: string): Promise<Agen
   options.signal.throwIfAborted()
   const { session } = await createAgentSession({
     cwd,
-    agentDir: cwd,
+    agentDir: piHome,
     model,
     modelRuntime,
     thinkingLevel: 'off',
@@ -276,10 +326,9 @@ export async function execute(options: AgentOptions, file: string): Promise<Agen
       throw new AgentError('研究工具超出授权范围。', 403)
     }
     options.signal.throwIfAborted()
-    const result = await runSession(options, session, labels)
-    if (exceeded) throw new AgentError('已达到工具调用上限，请缩小范围或提高步数。', 422)
-    if (autonomous && failedQueries.size) throw new AgentError('自动化查询未完成，本轮无法核实全部资料。', 502)
-    if (unverified) result.unverified = true
+    const result = await runSession(options, session, labels, limits)
+    if (autonomous && failedQueries.size && !result.limited) throw new AgentError('自动化查询未完成，本轮无法核实全部资料。', 502)
+    if (warning) result.warning = warning
     return result
   } finally {
     options.signal.removeEventListener('abort', abort)

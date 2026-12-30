@@ -25,7 +25,7 @@ const postgresVisible = `
     AND (
       scope = 'personal'
       OR (scope = 'chat' AND $4::text IS NULL AND scope_id = $3::text
-          AND EXISTS (SELECT 1 FROM app.threads WHERE id = $3))
+          AND EXISTS (SELECT 1 FROM app.threads WHERE id = $3 AND deleted_at IS NULL))
       OR (scope = 'automation' AND scope_id = $4
           AND EXISTS (SELECT 1 FROM app.automations WHERE id = $4 AND ($3 IS NULL OR chat_id = $3)))
     )
@@ -62,7 +62,7 @@ const sqliteVisible = `
       AND (
         scope = 'personal'
         OR (scope = 'chat' AND $4 IS NULL AND scope_id = $3
-            AND EXISTS (SELECT 1 FROM app.threads WHERE id = $3))
+            AND EXISTS (SELECT 1 FROM app.threads WHERE id = $3 AND deleted_at IS NULL))
         OR (scope = 'automation' AND scope_id = $4
             AND EXISTS (SELECT 1 FROM app.automations WHERE id = $4 AND ($3 IS NULL OR chat_id = $3)))
       )

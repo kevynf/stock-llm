@@ -69,6 +69,11 @@ export function modelFailure(message?: AssistantMessage) {
   if (message?.stopReason === 'length') return new AgentError('模型输出达到长度限制，请缩小研究范围。', 422)
   if (/\b(401|403)\b|模型鉴权失败/.test(message?.errorMessage ?? '')) return new AgentError('模型鉴权失败，请检查密钥和模型权限。', 502)
   if (/\b429\b|模型服务限流/.test(message?.errorMessage ?? '')) return new AgentError('模型服务限流，请稍后再试。', 429)
+  const reason = message?.errorMessage ?? ''
+  if (/\b402\b|余额不足/.test(reason)) return new AgentError('模型服务余额不足，请检查账户额度。', 402)
+  if (/\b5\d\d\b|模型服务暂时不可用/.test(reason)) return new AgentError('模型服务暂时不可用，请稍后重试。', 502)
+  if (/timeout|timed out|超时/i.test(reason)) return new AgentError('模型请求超时，请稍后重试。', 504)
+  if (/connection|socket|fetch failed|ECONN|ENOTFOUND|网络连接中断/i.test(reason)) return new AgentError('模型网络连接中断，请检查网络后重试。', 502)
   return new AgentError('模型未返回有效回答，请检查服务地址、模型名称和网络。', 502)
 }
 

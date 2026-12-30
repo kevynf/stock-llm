@@ -8,6 +8,7 @@ import { isActive, refreshLists, runLabel, runPath, saveRun, useConversation, us
 import { formatDataTime } from '@/lib/date'
 import { Composer, type FollowUp, type Intent } from '@/components/chat/Composer'
 import { ResearchTurn } from '@/components/chat/ResearchTurn'
+import { WorkspaceFiles } from '@/components/chat/WorkspaceFiles'
 import { usePreferences } from '@/hooks/use-preferences'
 import { QueryState, RequestError } from '@/components/management/Management'
 import { Badge } from '@/components/ui/badge'
@@ -132,6 +133,7 @@ function ChatContent({ chatId, targetRunId, jump, initialIntent, codes, title, m
       {prefs.data && <Button size="sm" variant="ghost" className="hidden min-w-0 max-w-48 sm:inline-flex" onClick={onSettings}>
         <Settings2 data-icon="inline-start" /><span className="truncate">{prefs.data.key_configured ? prefs.data.model : '模型设置'}</span>
       </Button>}
+      {chatId && <WorkspaceFiles id={chatId} />}
       {latest && <RunHistory runs={runs} onOpenChat={onOpenChat} onCancel={cancel.mutate} stopping={cancel.isPending} />}
     </header>
     {missing && !thread.isFetching && !archived && (history.isSuccess

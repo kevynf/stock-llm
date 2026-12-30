@@ -2,9 +2,9 @@ import { storage } from '@stockllm/database'
 import { deleteDocument } from '@stockllm/knowledge'
 import { forgetContext } from '../chat/sessions.js'
 
-export async function removeDocument(id: string) {
+export async function removeDocument(id: string, purgeChat=false) {
   await deleteDocument(storage, id)
-  await forgetContext(['use_knowledge'])
+  if (!purgeChat) await forgetContext(['use_knowledge'])
   await storage.transaction(async tx => {
     if (tx.dialect === 'sqlite') {
       await tx.query(`UPDATE app.runs SET blocks=(SELECT json_group_array(json(value) ORDER BY key)
@@ -27,5 +27,5 @@ export async function removeDocument(id: string) {
 
 export async function deleteScoped(scope: 'chat' | 'automation', id: string) {
   const documents = await storage.query<{id: string}>('SELECT id FROM app.documents WHERE scope=$1 AND scope_id=$2', [scope, id])
-  for (const item of documents.rows) await removeDocument(item.id)
+  for (const item of documents.rows) await removeDocument(item.id,scope==='chat')
 }

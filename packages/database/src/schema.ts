@@ -14,6 +14,7 @@ export const boards = app.table('boards', {
 
 export const threads = app.table('threads', {
   id: text('id').primaryKey(),
+  deleted_at: instant('deleted_at'),
   title: text('title').notNull(),
   updated_at: instant('updated_at').notNull().defaultNow(),
   automation_id: text('automation_id').unique(),

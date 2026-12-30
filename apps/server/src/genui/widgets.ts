@@ -39,7 +39,8 @@ export async function snapshot(spec: WidgetSpec, signal: AbortSignal, asOf = sha
   if (spec.kind === 'activity') {
     const {rows:items} = await storage.query<{label:string;detail:string;chat_id:string;run_id:string}>(`
       SELECT n.title AS label,n.created_at AS detail,r.chat_id,n.run_id FROM app.notifications n
-      JOIN app.runs r ON n.run_id=r.id ORDER BY n.created_at DESC LIMIT 15`)
+      JOIN app.runs r ON n.run_id=r.id
+      WHERE r.chat_id IN (SELECT id FROM app.threads WHERE deleted_at IS NULL) ORDER BY n.created_at DESC LIMIT 15`)
     return {...base,source:'研究动态',rows:items}
   }
   if (spec.kind === 'watchlist') {

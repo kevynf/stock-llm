@@ -35,6 +35,8 @@ export function widgetPresenter(study: Research, data: typeof market, add: (bloc
     await add({type:'widget',tile,snapshot:payload,evidence_ids})
     presented.add(signature)
     return {shown:true,evidence_ids,source:payload.source,as_of:payload.as_of,warning:payload.warning,
-      rows:payload.rows,latest:payload.bars?.at(-1)}
+      rows:payload.rows,latest:payload.bars?.at(-1),
+      range:payload.bars && {calendar_days:spec.days ?? 90,trading_days:payload.bars.length,
+        first:payload.bars[0]?.date,last:payload.bars.at(-1)?.date}}
   }
 }

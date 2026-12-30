@@ -25,6 +25,9 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
   if (!Number.isInteger(options.maxSteps) || options.maxSteps < 1 || options.maxSteps > 30) {
     throw new AgentError('执行步数须在 1 至 30 之间。')
   }
+  if (options.maxToolCalls !== undefined && (!Number.isInteger(options.maxToolCalls) || options.maxToolCalls < 1 || options.maxToolCalls > 50)) {
+    throw new AgentError('工具调用上限须在 1 至 50 之间。')
+  }
   const budget = options.maxOutputTokens
   if (budget !== undefined && (!Number.isInteger(budget) || budget < 512 || budget > 65536)) {
     throw new AgentError('总输出上限须为 512 至 65536 之间的整数。')

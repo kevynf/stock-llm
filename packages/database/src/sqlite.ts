@@ -18,6 +18,9 @@ function sqlite(path:string, schema:string):Storage {
       const version = db.query('PRAGMA user_version').get() as {user_version:number}
       if (!version.user_version) db.exec(schema + 'PRAGMA user_version=1;')
       else if (version.user_version !== 1) throw new Error('不支持当前工作区的数据库版本')
+      else if (schema === applicationSchema && !db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name='deleted_at'").get()) {
+        db.exec('ALTER TABLE threads ADD COLUMN deleted_at TEXT')
+      }
     }).immediate()
   } catch (error) {
     db.close()

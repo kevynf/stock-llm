@@ -25,7 +25,7 @@ export function mergeBlock(blocks: Block[], event: EventBody) {
 }
 
 export async function thread(chatId: string) {
-  const [value] = (await storage.query<ThreadRow>('SELECT * FROM app.threads WHERE id=$1',[chatId])).rows.map(decodeRow)
+  const [value] = (await storage.query<ThreadRow>('SELECT * FROM app.threads WHERE id=$1 AND deleted_at IS NULL',[chatId])).rows.map(decodeRow)
   return required(value, '未找到对话')
 }
 
@@ -73,7 +73,7 @@ async function snapshots(jobs: Job[]): Promise<Run[]> {
 }
 
 export async function readRun(id: string) {
-  const [job] = (await storage.query<Job>('SELECT * FROM app.runs WHERE id=$1',[id])).rows.map(decodeRow)
+  const [job] = (await storage.query<Job>('SELECT * FROM app.runs WHERE id=$1 AND chat_id IN (SELECT id FROM app.threads WHERE deleted_at IS NULL)',[id])).rows.map(decodeRow)
   return (await snapshots([required(job,'未找到本次研究')]))[0]
 }
 
@@ -106,7 +106,7 @@ export async function enqueue(tx: Tx, input: RunInput, options: { automationId?:
   const chatId = input.chat_id ?? randomUUID()
   if (!input.chat_id) await tx.query('INSERT INTO app.threads(id,title) VALUES ($1,$2)',[chatId,input.prompt.slice(0,48)])
   else {
-    const [updated] = (await tx.query('UPDATE app.threads SET updated_at=now() WHERE id=$1 RETURNING id',[chatId])).rows
+    const [updated] = (await tx.query('UPDATE app.threads SET updated_at=now() WHERE id=$1 AND deleted_at IS NULL RETURNING id',[chatId])).rows
     required(updated, '未找到对话')
   }
   if (input.source_run_id) {

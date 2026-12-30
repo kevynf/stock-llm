@@ -1,4 +1,4 @@
-import type { AutomationSpec, Block, Evidence, RunEvent } from '@stockllm/contracts'
+import type { AutomationSpec, Block, CalculationOutput, Evidence, RunEvent } from '@stockllm/contracts'
 import { deleteSession, runAgent } from '@stockllm/agent'
 import { storage } from '@stockllm/database'
 import { recallMemories, searchKnowledge } from '@stockllm/knowledge'
@@ -14,6 +14,9 @@ import { designTiles } from '../genui/planner.js'
 import { Research } from './study.js'
 import { appendEvent, mergeBlock, readRun, type Job, type Outcome } from './runs.js'
 import { selectSnapshot, visibleAsOf } from './selection.js'
+import { runWorkspace } from '../workspace/runtime.js'
+import { calculationSource, calculationTable } from '../workspace/table.js'
+import { scratch, workspace as fileStore } from '../workspace/files.js'
 
 function evidenceIn(blocks: Block[], codes: string[]) {
   return blocks.flatMap(block => block.type === 'evidence' && !block.evidence.document_id &&
@@ -22,6 +25,7 @@ function evidenceIn(blocks: Block[], codes: string[]) {
 
 export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
   const input = job.input
+  let temporary:Awaited<ReturnType<typeof scratch>> | undefined
   if (input.watchlist && !input.codes.length) throw problem(422,'本次计划执行时自选股为空或超过 20 家，未调用模型。请调整自选股。')
   const blocks: Block[] = []
   let writing = Promise.resolve()
@@ -55,7 +59,7 @@ export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
     as_of:study.asOf, trial:job.trial, strategy:input.strategy, watchlist:input.watchlist,
   }
   let draft: Block | undefined
-  let unverifiedAnswer = false
+  let warning: string | undefined
   const propose = (spec?: AutomationSpec) => {
     if (unattended || draft || intent !== 'automation') throw problem(409,'请明确提出创建自动化的要求，再生成草稿')
     draft = { type:'automation', draft:draftFromRequest(input,spec) }
@@ -153,6 +157,11 @@ export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
         .map(({code,title,as_of,period,published_at,updated_at,source,text}) => ({code,title,as_of,period,published_at,updated_at,source,text:text.slice(0,600)}))
     }
     if (!direct && key) {
+      if (input.use_knowledge && input.document_ids?.length && !unattended) {
+        await stage('检索本轮选定的研究资料')
+        const hits = await lookup(input.prompt)
+        context.selected_evidence = [...(Array.isArray(context.selected_evidence) ? context.selected_evidence : []), ...hits]
+      }
       if (unattended && !disclosure && input.strategy) {
         await stage('按任务保存的筛选策略核对候选与依据')
         context.screen = await study.query({ kind:'screen' })
@@ -165,20 +174,39 @@ export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
           AND status='running' AND expires_at>now() RETURNING id`,[preferences.model,job.id,job.lease])).rows
         if (!reserved) throw problem(409,'任务已停止，未发起模型请求')
       }
+      temporary = await scratch(job.lease!)
+      const workspace = await runWorkspace(job.chat_id,signal,unattended,temporary.path)
       const response = await runAgent({
+        workspace:{...workspace,async execute(request,data) {
+          const value = await workspace.execute(request,data)
+          if (request.action !== 'calculate') return value
+          if (!value || !('result' in value)) throw problem(422,'未取得脚本结果')
+          const replayable = !input.use_knowledge && !input.use_mcp && !input.use_memory && !input.source_run_id
+          const snapshot = replayable ? await fileStore(job.chat_id).snapshot(data) : undefined
+          const table = calculationTable(value.result,value.sort)
+          const id = await study.cite({
+            source:calculationSource,title:'脚本计算结果',as_of:study.asOf,
+            text:JSON.stringify({...value,snapshot,table}),
+          })
+          return {value:value.result,table,
+            omitted_fields:value.omitted,
+            sort_error:value.sort && !table?.sort ? '排序未应用，请检查列名和数值类型' : undefined,
+            windows:value.windows.length ? value.windows : undefined,evidence_id:id} satisfies CalculationOutput
+        }},
         model:preferences.model, baseUrl:preferences.base_url, apiKey:key, sessionKey:sessionKey(job),
         prompt:input.prompt, context:JSON.stringify({...context, intent, autonomous:unattended}),
         asOf:study.asOf, codes:input.codes, skill:input.skill,
         mcp,
-        maxSteps:input.max_steps ?? 10, maxOutputTokens:input.max_output_tokens, signal, emit,
+        maxSteps:input.max_steps ?? 20, maxOutputTokens:input.max_output_tokens, signal, emit,
         onUsage:usage => { result.usage = usage },
         finance:query => study.query(query),presentWidget:unattended ? undefined : presentWidget,
-        searchKnowledge:lookup, proposeAutomation:async spec => propose(spec), proposeMemory:async text => remember(text),
+        searchKnowledge:input.use_knowledge && input.document_ids?.length !== 0 ? lookup : undefined,
+        proposeAutomation:async spec => propose(spec), proposeMemory:async text => remember(text),
       })
       await writing
       result.model = response.model
       result.usage = response.usage
-      unverifiedAnswer = !!response.unverified
+      warning = response.limited ?? response.warning
       result.blocks = blocks.filter(block => block.type !== 'text')
       if (response.text) result.blocks.push({type:'text',text:response.text})
     } else if (!direct && !unattended && intent === 'automation') {
@@ -235,9 +263,8 @@ export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
       result.status = 'waiting'
     }
     const unverified = unattended && !disclosure && !study.observations.length && !result.blocks.some(block => block.type === 'evidence')
-    if (study.partial || unverified || unverifiedAnswer || incompleteWidget()) {
-      const cause = unverified ? '没有取得可核验的研究依据。' : unverifiedAnswer
-        ? '回答中的部分数值或引用未能核实，请核对原始来源。' : '部分资料未能核实。'
+    if (warning || study.partial || unverified || incompleteWidget()) {
+      const cause = warning ?? (unverified ? '没有取得可核验的研究依据。' : '部分资料未能核实。')
       const consequence = job.trial && !automation ? '请检查研究范围与数据来源，重新试跑后再确认。' : automation ? '本次不更新跟踪基线。' : ''
       result.blocks.push({type:'notice',reason:'partial',text:cause + consequence})
     } else if (automation && !job.trial && !draft) {
@@ -248,5 +275,9 @@ export async function execute(job: Job, signal: AbortSignal): Promise<Outcome> {
     await writing.catch(()=>undefined)
     return {...result, status:'failed', blocks:blocks.filter(block=>block.type !== 'text'),
       error: signal.aborted ? '本次执行中断或超时，请重试。' : safeError(error)}
+  } finally {
+    if (temporary) {
+      await temporary.dispose().catch(() => console.warn('临时目录清理失败，将在后台重试'))
+    }
   }
 }

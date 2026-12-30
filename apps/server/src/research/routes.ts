@@ -45,7 +45,7 @@ export function researchRoutes(app: FastifyInstance) {
   app.post('/runs/:id/decisions', async request => decide(paramsId(request.params),request.body))
   app.get('/runs/:id/events', async (request,reply) => {
     const id = paramsId(request.params)
-    const [job] = (await storage.query('SELECT id FROM app.runs WHERE id=$1',[id])).rows
+    const [job] = (await storage.query('SELECT id FROM app.runs WHERE id=$1 AND chat_id IN (SELECT id FROM app.threads WHERE deleted_at IS NULL)',[id])).rows
     required(job,'未找到本次研究')
     const after = z.object({after:z.coerce.number().int().nonnegative().default(0)}).parse(request.query).after
     const last = Number(request.headers['last-event-id'])

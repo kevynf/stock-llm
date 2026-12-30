@@ -26,6 +26,7 @@
 | `workspace/agent/` | 个人 Skills、Pi 工作目录和选择记住的模型密钥 |
 | `workspace/data/` | `stockllm.db`、会话和文档原件 |
 | `workspace/data/market.db` | 可重建的行情缓存 |
+| `workspace/data/workspaces/<对话 ID>/` | 当前文件位于 `files/`，历史版本位于 `history/` |
 
 请勿分享包含私人资料和凭据的 `workspace`。关闭窗口后，计划任务默认继续运行。在托盘取消勾选「关闭窗口时最小化到托盘」，关窗即可退出。移动便携版前请选择「退出 StockLLM」。退出会中断正在执行的研究。
 

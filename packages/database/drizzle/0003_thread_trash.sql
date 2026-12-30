@@ -1,0 +1,1 @@
+ALTER TABLE "app"."threads" ADD COLUMN "deleted_at" timestamp with time zone;

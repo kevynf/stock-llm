@@ -44,6 +44,26 @@ Keys expire when the service exits by default. Selecting **记住密钥** (Remem
 
 Attach files for the current chat. For repeated use, import PDFs, Markdown or text into the knowledge base with personal, chat or task scope. Review which excerpts and preferences may be shared before enabling external models.
 
+## Conversation files and calculations
+
+Open the folder in the conversation header. Each conversation has its own directory for UTF-8 text, Markdown, CSV, TSV, JSON and JavaScript files up to 2 MiB each. The agent can read and update these files and may send their contents to the model. The last ten previous versions are retained. Load and save an earlier version to restore it. Changes to the automatically loaded `AGENTS.md` require confirmation.
+
+The agent can inspect datasets and available functions, then run inline JavaScript or a workspace script in QuickJS. Scripts can use simple-statistics without direct access to the network or host files.
+
+The agent can fetch daily prices for multiple stocks at once and inspect each company’s full dataset. Earlier history is stored separately from the study period. Each bar’s `prevClose` gives the previous trading day’s actual close, including on the first day in the window. Missing values are null. Scripts can compare integer prices in `ticks` and divide by the dataset’s `price_scale` to recover the original prices in yuan.
+
+Expand the window details to check lookback periods, follow-up periods, missing dates and whether the script read the requested window rows. Eligible days still need to pass the script’s filters to count as samples.
+
+Answers can reference individual values from a calculation. Cited records can appear in a sortable table. If the answer already contains a table, select **查看计算依据** (View calculation details). If the run has a single calculation and the answer does not cite it, select **查看本轮计算** (View this run’s calculation). The source list contains every calculation.
+
+Select a column heading to sort or expand a cell to inspect the samples. Numbers and percentages sort by value, with missing entries last. Changing the display order preserves the original result and the values cited in the answer.
+
+Open the calculation source to see the script, result, library version and functions used. Replay is available for market data snapshots. Runs using knowledge, memory, MCP or prior selections are excluded. Restore changed input files or dependencies to their original versions before replaying. A matching result confirms reproducibility. Check the formula and assumptions separately.
+
+The service removes the temporary run directory on completion, failure or cancellation. After an interruption, it reclaims abandoned directories at startup and hourly once their leases expire. Conversation files, cited scripts and research results remain available.
+
+Copying files between conversations or confirming an automation creates independent copies of the current files. Trials and scheduled runs have read-only access. Removing an automation keeps its conversation. Restore deleted conversations from Trash in the sidebar within 30 days or empty Trash manually.
+
 ## Skills and MCP
 
 - **Web search** — Edit Exa or Tavily under Settings → MCP, select search or page extraction tools, enable the service and authorize MCP for the research run. The provider receives queries and URLs. Keyless access is rate limited. Tool discovery only checks the catalog.

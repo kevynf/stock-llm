@@ -11,6 +11,7 @@ import { nextTime, sameSchedule, scheduleWindow, type ScheduleWindow } from './c
 import { interval, parseSchedule } from './schedule.js'
 import { requestPrompt } from './intent.js'
 import { writeMemory } from '../knowledge/memories.js'
+import { copyWorkspace } from '../workspace/files.js'
 
 export function draftFromRequest(input: RunInput, proposal?: AutomationSpec): AutomationSpec {
   const { data_mode, skill, strategy, max_steps, max_output_tokens } = input
@@ -64,6 +65,7 @@ export async function decide(id: string, body: unknown) {
   const action = decisionSchema.parse(body)
   const result = await submitRun(async tx => {
     const job = required(await repository.decisionRun(tx,id))
+    required((await tx.query('SELECT id FROM app.threads WHERE id=$1 AND deleted_at IS NULL'+tx.forShare,[job.chat_id])).rows[0])
     if (job.status !== 'waiting' || job.decision) throw problem(409, '该请求已处理或已失效')
     const proposal = job.blocks.find(block => block.type === 'memory' || block.type === 'automation')
     if (!proposal) throw problem(409, '未找到待确认的内容')
@@ -89,7 +91,9 @@ export async function decide(id: string, body: unknown) {
         }
         if (runIssue(trial.blocks)) throw problem(409,'试跑资料不完整，请检查研究范围与数据来源后重新试跑')
         if (draft.trigger === 'disclosure' && !trial.disclosure_snapshot) throw problem(409,'试跑缺少公告目录快照，请重新试跑')
-        await repository.insertTask(tx,randomUUID(),randomUUID(),draft,nextTime(draft),trial.disclosure_snapshot ?? [])
+        const target = randomUUID()
+        await repository.insertTask(tx,randomUUID(),target,draft,nextTime(draft),trial.disclosure_snapshot ?? [])
+        await copyWorkspace(job.chat_id,target)
         proposal.draft = draft
       } else {
         if (action.trial) throw problem(422, '偏好无需试运行')

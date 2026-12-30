@@ -7,6 +7,7 @@ import { formatDataTime } from '@/lib/date'
 import { runPath } from '@/hooks/use-run-stream'
 import { notificationsQuery, type Notification } from '@/hooks/workspace-queries'
 import { resetKnowledgeCaches } from '@/hooks/use-documents'
+import { Trash } from '@/components/chat/WorkspaceFiles'
 import { ConfirmAction, RequestError } from '@/components/management/Management'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -212,11 +213,12 @@ export function WorkspaceSidebar({ page, chatId, threads, onNavigate }: SidebarP
           void client.invalidateQueries({ queryKey: ['thread', update.chat_id] })
           openChat(runPath(update.chat_id, update.run_id))
         }} />
+        <Trash openChat={openChat} />
         {navItem('settings')}
       </SidebarMenu></SidebarFooter>
     </Sidebar>
-    {removing && <ConfirmAction title="删除这段对话？" action="确认删除" destructive
-      description={`“${removing.title}”的对话、研究记录和专属附件将无法恢复。`}
+    {removing && <ConfirmAction title="移至回收站？" action="移至回收站" destructive
+      description={`“${removing.title}”的对话、研究记录、专属附件和文件可在 30 天内恢复。`}
       pending={remove.isPending} error={remove.error} onCancel={() => setRemoving(undefined)}
       onConfirm={() => remove.mutate(removing.id)} />}
   </>

@@ -128,8 +128,10 @@ async function insertChunks(client: Connection, documentId: string, chunks: Retu
   }
 }
 
+const visible = "(scope <> 'chat' OR scope_id IN (SELECT id FROM app.threads WHERE deleted_at IS NULL))"
+
 export async function listDocuments(pool: Storage): Promise<DocumentInfo[]> {
-  const result = await pool.query<DocumentRow>(`SELECT ${columns} FROM app.documents ORDER BY created_at DESC, id`)
+  const result = await pool.query<DocumentRow>(`SELECT ${columns} FROM app.documents WHERE ${visible} ORDER BY created_at DESC, id`)
   return result.rows.map(documentInfo)
 }
 
@@ -137,7 +139,7 @@ export async function saveDocument(pool: Storage, input: DocumentInput, parser: 
   const value = validate(documentInput, input, '请检查标题、来源、文档格式、公开日期、证券代码和资料范围')
   if (value.scope !== 'personal') {
     const statement = value.scope === 'chat'
-      ? 'SELECT 1 FROM app.threads WHERE id = $1'
+      ? 'SELECT 1 FROM app.threads WHERE id = $1 AND deleted_at IS NULL'
       : 'SELECT 1 FROM app.automations WHERE id = $1'
     const scope = await pool.query(statement, [value.scope_id])
     if (!scope.rowCount) throw new KnowledgeError(404, '指定对话或任务不存在')
@@ -209,7 +211,7 @@ export async function readDocument(pool: Storage, id: string, page: number): Pro
   const result = await pool.query<DocumentRow & { text: string | null }>(
     `SELECT ${columns}, (
        SELECT string_agg(body, '' ORDER BY ordinal) FROM app.document_chunks WHERE document_id = $1 AND page = $2
-     ) AS text FROM app.documents WHERE id = $1`,
+     ) AS text FROM app.documents WHERE id = $1 AND ${visible}`,
     [key, number],
   )
   const row = result.rows[0]

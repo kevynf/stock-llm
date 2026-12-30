@@ -111,7 +111,8 @@ export async function latestReview(id: string) {
 export async function unreadNotifications() {
   const { rows } = await storage.query(`SELECT n.run_id,j.chat_id,n.title,n.created_at
     FROM app.notifications n JOIN app.runs j ON j.id=n.run_id
-    WHERE n.read_at IS NULL ORDER BY n.created_at DESC LIMIT 50`)
+    WHERE n.read_at IS NULL AND j.chat_id IN (SELECT id FROM app.threads WHERE deleted_at IS NULL)
+    ORDER BY n.created_at DESC LIMIT 50`)
   return rows.map(row => decodeRow(row))
 }
 

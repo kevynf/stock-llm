@@ -26,6 +26,7 @@ First launch creates a SQLite database. Existing PostgreSQL workspaces are not m
 | `workspace/agent/` | Personal Skills, Pi files and any model keys you choose to remember |
 | `workspace/data/` | `stockllm.db`, sessions and original documents |
 | `workspace/data/market.db` | Rebuildable market data cache |
+| `workspace/data/workspaces/<conversation ID>/` | Current files in `files/` and previous versions in `history/` |
 
 Keep `workspace` private. Closing the window leaves scheduled tasks running by default. Clear **关闭窗口时最小化到托盘** (Minimize to tray on close) to quit on close. Select **退出 StockLLM** (Exit StockLLM) before moving the portable folder. Quitting interrupts active research.
 

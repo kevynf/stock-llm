@@ -1,7 +1,7 @@
 const created = "TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
 export const applicationSchema = `
 CREATE TABLE boards(id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL, tiles TEXT NOT NULL DEFAULT '[]');
-CREATE TABLE threads(id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, updated_at ${created}, automation_id TEXT UNIQUE);
+CREATE TABLE threads(id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, updated_at ${created}, automation_id TEXT UNIQUE, deleted_at TEXT);
 CREATE TABLE automations(
   id TEXT PRIMARY KEY NOT NULL, chat_id TEXT NOT NULL REFERENCES threads(id), revision INTEGER NOT NULL,
   enabled INTEGER NOT NULL, next_run_at TEXT, baseline TEXT, cursor TEXT NOT NULL DEFAULT '[]', created_at ${created}

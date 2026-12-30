@@ -24,7 +24,7 @@ const resources: Record<string,string> = {
 
 if (!development) {
   const server = new URL('./dist/server/',import.meta.url)
-  const external = ['pino','typebox']
+  const external = ['pino','typebox','quickjs-wasi','simple-statistics']
   const bundle = await Bun.build({
     entrypoints:[join(realpathSync(server),'dist/desktop.js')],
     target:'bun', format:'esm', splitting:true, minify:{whitespace:true,syntax:true},
@@ -61,6 +61,7 @@ if (!development) {
     if (name.startsWith('@earendil-works/')) include(name)
   }
   const files = '{*.js,*.mjs,*.cjs,*.json,*.sql,*.node,*.wasm,*.proto}'
+  resources['dist/server/node_modules/simple-statistics/**/*.d.ts'] = 'runtime/apps/server/node_modules/simple-statistics'
   resources[`dist/server/node_modules/{${[...modules].sort().join(',')}}/**/${files}`] = 'runtime/apps/server/node_modules'
   resources['dist/server/node_modules/[a-zA-Z0-9@_]*/**/{*LICENSE*,*license*,*NOTICE*,*COPYING*}'] = 'runtime/licenses/server'
 
