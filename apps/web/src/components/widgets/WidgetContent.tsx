@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, Check, Expand, Inbox, MessageCirclePlus, RefreshCw } from 'lucide-react'
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowUpRight, Check, Inbox, MessageCirclePlus, RefreshCw } from 'lucide-react'
 import type { Bar, Block, Run, Study, TileDraft, WidgetSnapshot, WidgetSpec } from '@stockllm/contracts'
 import { request } from '@/api'
 import { runPath } from '@/hooks/use-run-stream'
 import { metricFormat } from '@/lib/format'
 import { formatDataTime } from '@/lib/date'
+import { cn } from '@/lib/utils'
 import { PriceChart } from '@/components/PriceChart'
 import type { FollowUp } from '@/components/chat/Composer'
 import { Citations, type Sources } from '@/components/chat/Evidence'
@@ -93,16 +94,32 @@ function CandleView({bars,expanded,onRangeChange}:{
   </div>
 }
 
-export function WidgetContent({tile,snapshot,expanded=false,onRangeChange,onInspect}: {
+const widgetKey = (spec:WidgetSpec) => ['widget-data',spec]
+
+export function useWidgetRefresh(spec:WidgetSpec) {
+  const client = useQueryClient()
+  const filters = {queryKey:widgetKey(spec),exact:true}
+  const refreshing = useIsFetching(filters) > 0
+  return {refreshing,refresh:() => void client.refetchQueries(filters)}
+}
+
+export function WidgetRefresh({tile}:{tile:TileDraft}) {
+  const {refreshing,refresh} = useWidgetRefresh(tile.spec)
+  return <Button size="icon-xs" variant="ghost" aria-label={`刷新${tileLabel(tile)}`} title="刷新数据"
+    disabled={refreshing} onClick={refresh}>
+    {refreshing ? <Spinner /> : <RefreshCw />}
+  </Button>
+}
+
+export function WidgetContent({tile,snapshot,expanded=false,onRangeChange}: {
   tile:TileDraft
   snapshot?:WidgetSnapshot
   expanded?:boolean
-  onInspect?:() => void
   onRangeChange?:(from:string,to:string) => void
 }) {
   const {spec} = tile
   const query = useQuery({
-    queryKey:['widget-data',spec],
+    queryKey:widgetKey(spec),
     queryFn:({signal}) => request<WidgetSnapshot>('/api/v1/board/data',{method:'POST',signal,body:JSON.stringify(spec)},95000),
     enabled:!snapshot,refetchInterval:snapshot ? false : isPersonal(spec) ? 60000 : 300000,
     staleTime:30000,retry:false,networkMode:'always',
@@ -118,23 +135,15 @@ export function WidgetContent({tile,snapshot,expanded=false,onRangeChange,onInsp
         ? <CandleView bars={data.bars} expanded={expanded} onRangeChange={onRangeChange} /> : <Quote bars={data.bars} />
         : rowsContent(data,spec,!expanded && tile.height === 1)}
     </div>
-    <div className="flex min-w-0 items-center gap-1 pr-2 text-xs text-muted-foreground">
-      <span className={expanded ? 'wrap-anywhere' : 'truncate'} title={`${source} · ${formatDataTime(data.fetched_at)} ${data.warning ?? ''}`}>
-        {!snapshot && query.error && <span className="text-destructive" title={query.error.message}>刷新失败，保留上次数据 · </span>}
-        {data.warning && `${data.warning} · `}
-        {expanded ? `${source} · 截至 ${data.as_of} · 读取于 ${formatDataTime(data.fetched_at)}` : <>
-        {tile.width === 1 ? isPersonal(spec) ? '工作台' : data.as_of.slice(5) : <>
+    <div className={cn('text-xs text-muted-foreground',expanded ? 'wrap-anywhere' : 'truncate pr-5')}
+      title={`${source} · ${formatDataTime(data.fetched_at)} ${data.warning ?? ''}`}>
+      {!snapshot && query.error && <span className="text-destructive" title={query.error.message}>刷新失败，保留上次数据 · </span>}
+      {data.warning && `${data.warning} · `}
+      {expanded ? `${source} · 截至 ${data.as_of} · 读取于 ${formatDataTime(data.fetched_at)}`
+        : tile.width === 1 ? isPersonal(spec) ? '工作台' : data.as_of.slice(5) : <>
           {isPersonal(spec) ? formatDataTime(data.fetched_at) : data.as_of}
           {!isPersonal(spec) && spec.data_mode === 'live' && ` · ${data.source}`}
         </>}
-        </>}
-      </span>
-      {onInspect ? <Button className="ml-auto" size="icon-xs" variant="ghost" aria-label={`展开${tileLabel(tile)}`}
-        title="查看详情与提问" onClick={onInspect}><Expand /></Button> :
-      !snapshot && <Button className="ml-auto" size="icon-xs" variant="ghost" aria-label={`刷新${tileLabel(tile)}`}
-        disabled={query.isFetching} onClick={() => void query.refetch()}>
-        {query.isFetching ? <Spinner /> : <RefreshCw />}
-      </Button>}
     </div>
   </>
 }

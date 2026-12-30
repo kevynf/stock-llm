@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Spinner } from '@/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { isPersonal, metricChoices, tileLabel } from './catalog'
-import { WidgetContent } from './WidgetContent'
+import { WidgetContent, WidgetRefresh } from './WidgetContent'
 
 type Props = {
   tile:BoardTile
@@ -45,7 +45,10 @@ export function WidgetDetail({tile,stale,pending,error,onClose,onSave}:Props) {
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
     <DialogContent showCloseButton={!busy} className="flex max-h-[92dvh] flex-col overflow-y-auto sm:max-w-3xl">
       <DialogHeader className="pr-7">
-        <DialogTitle className="wrap-anywhere">{tile.title || label}</DialogTitle>
+        <div className="flex items-center gap-2">
+          <DialogTitle className="min-w-0 wrap-anywhere">{tile.title || label}</DialogTitle>
+          <WidgetRefresh tile={preview} />
+        </div>
         <DialogDescription>
           {tile.title && `${label} · `}{spec.codes.length > 1 && `${spec.codes.join('、')} · `}
           {personal ? '工作台动态数据' : '市场数据'}

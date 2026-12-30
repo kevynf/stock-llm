@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactNode } from 'react'
+import { Menu } from '@base-ui/react/menu'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import { Expand, GripVertical, Inbox, LayoutGrid, PanelRight, Redo2, RefreshCw, Scaling, Undo2, X } from 'lucide-react'
+import { Ellipsis, Expand, GripVertical, Inbox, LayoutGrid, PanelRight, Redo2, RefreshCw, Undo2, X } from 'lucide-react'
 import type { BoardTile } from '@stockllm/contracts'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
@@ -13,7 +14,7 @@ import { ConfirmAction, QueryState } from '@/components/management/Management'
 import { drawerMatch, fits, freePosition, sameTile, tileLabel, type EditableTile } from '@/components/widgets/catalog'
 import { TileDrawer } from '@/components/widgets/TileDrawer'
 import { TileEditor } from '@/components/widgets/TileEditor'
-import { WidgetContent } from '@/components/widgets/WidgetContent'
+import { useWidgetRefresh, WidgetContent, WidgetRefresh } from '@/components/widgets/WidgetContent'
 import { WidgetDetail } from '@/components/widgets/WidgetDetail'
 import { tileId, useBoard, useChangeBoard, type TileChange } from '@/components/widgets/use-board'
 
@@ -24,6 +25,38 @@ type TileDialog = {kind:'edit';tile:EditableTile} | {kind:'detail'|'remove';tile
 
 function gridStyle(tile:Pick<BoardTile,'width'|'height'>, position:Position) {
   return {gridColumn:`${position.col+1} / span ${tile.width}`,gridRow:`${position.row+1} / span ${tile.height}`}
+}
+
+type TileActionsProps = {tile:BoardTile;pending:boolean;onInspect:() => void;onReturn:() => void}
+
+function TileActions({tile,pending,onInspect,onReturn}:TileActionsProps) {
+  const label = tileLabel(tile)
+  if (tile.width === 1) return <TileMenu tile={tile} pending={pending} onInspect={onInspect} onReturn={onReturn} />
+  return <>
+    <WidgetRefresh tile={tile} />
+    <Button size="icon-xs" variant="ghost" aria-label={`展开${label}`} title="查看详情与提问"
+      disabled={pending} onClick={onInspect}><Expand /></Button>
+    <Button size="icon-xs" variant="ghost" aria-label={`收回${label}`} title="收回抽屉"
+      disabled={pending} onClick={onReturn}><Inbox /></Button>
+  </>
+}
+
+function TileMenu({tile,pending,onInspect,onReturn}:TileActionsProps) {
+  const {refreshing,refresh} = useWidgetRefresh(tile.spec)
+  return <Menu.Root>
+    <Menu.Trigger disabled={pending} render={<Button size="icon-xs" variant="ghost" aria-label={`${tileLabel(tile)}操作`} />}>
+      {refreshing ? <Spinner /> : <Ellipsis />}
+    </Menu.Trigger>
+    <Menu.Portal>
+      <Menu.Positioner align="end" sideOffset={4} className="z-50">
+        <Menu.Popup className="min-w-32 rounded-lg bg-popover p-1 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none *:flex *:items-center *:gap-2 *:rounded-md *:px-2 *:py-1.5 *:outline-none *:data-highlighted:bg-accent *:data-disabled:opacity-50 [&_svg]:size-4">
+          <Menu.Item disabled={refreshing} onClick={refresh}><RefreshCw />刷新数据</Menu.Item>
+          <Menu.Item onClick={onInspect}><Expand />查看详情</Menu.Item>
+          <Menu.Item onClick={onReturn}><Inbox />收回抽屉</Menu.Item>
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>
 }
 
 export function BoardPage({menu}:{menu:ReactNode}) {
@@ -199,7 +232,7 @@ export function BoardPage({menu}:{menu:ReactNode}) {
     function shortcut(event:KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || dialog || dragging || resizing) return
       const target = event.target
-      if (target instanceof HTMLElement && target.closest('[role="dialog"],[role="alertdialog"]')) return
+      if (target instanceof HTMLElement && target.closest('[role="dialog"],[role="alertdialog"],[role="menu"]')) return
       if (event.key === 'Escape' && drawerOpen) {
         closeDrawer()
         return
@@ -286,13 +319,10 @@ export function BoardPage({menu}:{menu:ReactNode}) {
                     {tile.width === 1 && !tile.title && tile.spec.codes.length === 1 ? tile.spec.codes[0] : label}
                   </span>
                 </button>
-                {tile.width > 1 && <Button size="icon-xs" variant="ghost" aria-label={`展开${label}`} title="查看详情与提问"
-                  disabled={save.pending} onClick={() => open({kind:'detail',tile})}><Expand /></Button>}
-                <Button size="icon-xs" variant="ghost" aria-label={`收回${label}`} title="收回抽屉"
-                  disabled={save.pending} onClick={() => putBack(tile)}><Inbox /></Button>
+                <TileActions tile={tile} pending={save.pending} onInspect={() => open({kind:'detail',tile})} onReturn={() => putBack(tile)} />
               </div>
-              <WidgetContent tile={tile} onInspect={tile.width === 1 ? () => open({kind:'detail',tile}) : undefined} />
-              <button type="button" className="absolute right-0 bottom-0 flex size-5 touch-none cursor-nwse-resize items-end justify-end text-muted-foreground hover:text-foreground"
+              <WidgetContent tile={tile} />
+              <button type="button" className="absolute right-0 bottom-0 grid size-6 touch-none cursor-nwse-resize place-items-center rounded-md text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:text-foreground"
                 aria-label={`调整${label}尺寸`} title="拖动调整尺寸，按回车编辑" disabled={save.pending}
                 onClick={event => { if (event.detail === 0) open({kind:'edit',tile}) }}
                 onPointerDown={event => {
@@ -313,7 +343,9 @@ export function BoardPage({menu}:{menu:ReactNode}) {
                   change({before:resizing.original,after:resize(event,resizing.original)})
                 }}
                 onLostPointerCapture={() => setResizing(undefined)}>
-                <Scaling className="size-3.5 rotate-90" />
+                <svg aria-hidden="true" viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <path d="M2 10 10 2M7 10l3-3" />
+                </svg>
               </button>
             </Card>
           })}
