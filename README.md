@@ -28,6 +28,19 @@ StockLLM 是一款面向 A 股市场的 AI 投研工作台，支持自然语言�
 
 财报来自东方财富，行情、交易日历和公告通过 BaoStock、AKShare 等获取。市场数据需要联网。开放式问答需要[连接模型](docs/usage.md#模型与资料)。
 
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/research-chat.png" alt="对比三家银行最近 31 个交易日的收盘位置"><br>研究对话</td>
+    <td width="50%" align="center"><img src="docs/assets/calculation-details.png" alt="查看计算结果、输入数据和执行脚本"><br>计算依据</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/stock-research.png" alt="伊利股份近 120 天的日 K 线、成交量和数据来源"><br>个股行情</td>
+    <td align="center"><img src="docs/assets/research-board.png" alt="跟踪招商银行行情和公告，对比三家银行的净资产收益率"><br>自由看板</td>
+  </tr>
+</table>
+
 ## 快速开始
 
 ### Windows 客户端

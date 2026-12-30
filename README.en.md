@@ -28,6 +28,19 @@ StockLLM is an AI-powered investment research workspace for Chinese A-shares. It
 
 Financial statements come from East Money. BaoStock, AKShare and other providers supply prices, trading calendars and disclosures. Market data requires internet access. For open-ended questions, [connect a model](docs/usage.en.md#models-and-documents).
 
+## Interface preview
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/research-chat.png" alt="Compare where three bank stocks closed within their daily ranges over 31 trading days"><br>Research chat</td>
+    <td width="50%" align="center"><img src="docs/assets/calculation-details.png" alt="Inspect the results, input data and script used in a calculation"><br>Calculation details</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/stock-research.png" alt="Daily candles, trading volume and data source for Yili over 120 days"><br>Price and volume</td>
+    <td align="center"><img src="docs/assets/research-board.png" alt="Track China Merchants Bank prices and disclosures and compare return on equity across three banks"><br>Custom board</td>
+  </tr>
+</table>
+
 ## Quick start
 
 ### Windows client
