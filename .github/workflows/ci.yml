@@ -458,7 +458,7 @@ jobs:
           SETUP_SHA=$(jq -er .setup_sha receipt/verified.json)
           export COMMIT TAG_OBJECT RELEASE_ID ZIP_ID CHECK_ID ZIP_SHA SETUP_ID SETUP_CHECK_ID SETUP_SHA
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha | grep -Fx "$COMMIT"
+          gh api "repos/$GH_REPO/commits/$TAG" --jq .sha | grep -Fx "$COMMIT"
           for file in CHANGELOG.md CHANGELOG.en.md package.json; do
             gh api "repos/$GH_REPO/contents/$file?ref=$COMMIT" -H 'Accept: application/vnd.github.raw+json' > "$file"
           done
