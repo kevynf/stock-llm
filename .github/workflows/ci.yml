@@ -1,4 +1,8 @@
 name: CI
+run-name: >-
+  ${{ inputs.mode == 'publish' && format('Publish {0}', inputs.tag) ||
+      inputs.mode == 'verify' && 'Verify Windows builds' ||
+      github.ref_type == 'tag' && format('Stage {0}', github.ref_name) || '' }}
 
 on:
   push:
@@ -38,10 +42,11 @@ jobs:
       STOCKLLM_APP_DB_PASSWORD: ci-app
       STOCKLLM_MARKET_DB_PASSWORD: ci-market
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - name: Start the development stack and check the workbench and API
+      - name: Check workbench and API startup
         run: docker compose up --build --detach --wait --wait-timeout 240
       - name: Show startup diagnostics
         if: failure()
@@ -53,22 +58,27 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
           version: 12.21.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "26"
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Validate release history
         run: pnpm version:check
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - name: Validate production, development and debug configuration
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check types
+        run: pnpm check
+      - name: Validate Compose configurations
         run: |
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.dev.yaml --profile checks config --quiet
@@ -77,7 +87,8 @@ jobs:
           STOCKLLM_ADMIN_DB_PASSWORD: validate-admin
           STOCKLLM_APP_DB_PASSWORD: validate-app
           STOCKLLM_MARKET_DB_PASSWORD: validate-market
-      - run: pnpm build
+      - name: Build workspace
+        run: pnpm build
 
   version:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
@@ -85,14 +96,16 @@ jobs:
     outputs:
       object: ${{ steps.tag.outputs.object }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "26"
-      - id: tag
-        name: Verify new annotated tag and generated notes
+      - name: Verify annotated tag and release notes
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
           CREATED: ${{ github.event.created }}
@@ -121,38 +134,46 @@ jobs:
     env:
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
           version: 12.21.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "26"
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir apps/desktop exec electrobun sync
-      - run: pnpm desktop:check
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Sync Electrobun SDK
+        run: pnpm --dir apps/desktop exec electrobun sync
+      - name: Check desktop types
+        run: pnpm desktop:check
       - name: Prepare release notes and application version
         if: github.event_name == 'push'
-        shell: pwsh
         run: |
           node scripts/version.mjs notes "$env:RELEASE_TAG" > RELEASE.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($env:RELEASE_TAG -like '*-dev.*') {
             node -e "const pkg = require('./package.json'); pkg.version = process.env.RELEASE_TAG.slice(1); require('node:fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2))"
           }
-      - run: pnpm build
+      - name: Build workspace
+        run: pnpm build
       - name: Deploy production server dependencies
         run: pnpm --filter stockllm-server deploy --prod --frozen-lockfile --ignore-scripts --node-linker=hoisted apps/desktop/dist/server
-      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39
+      - name: Set up micromamba
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39
         with:
           init-shell: none
       - name: Resolve Windows runtime
         run: micromamba create --yes -p apps/desktop/dist/runtime -f apps/desktop/environment.yml
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - name: Set up uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - name: Install market and document plugins
         run: uv pip install --python apps/desktop/dist/runtime/python.exe --target apps/desktop/dist/sdk --no-build -r plugins/python/requirements.txt
       - name: Package Windows workbench
@@ -162,97 +183,11 @@ jobs:
           cmake -S apps/desktop/launcher -B apps/desktop/build/launcher -A x64
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build apps/desktop/build/launcher --config Release
-      - id: package
-        name: Package Windows installer and portable application
-        shell: pwsh
-        run: |
-          $metadata = Get-Content -Raw -LiteralPath apps/desktop/artifacts/stable-win-x64-update.json | ConvertFrom-Json
-          $expected = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          if ($metadata.version -cne $expected -or ($env:GITHUB_EVENT_NAME -eq 'push' -and "v$expected" -cne $env:RELEASE_TAG)) { throw "Version mismatch" }
-          "version=$expected" >> $env:GITHUB_OUTPUT
-          $stage = New-Item -ItemType Directory "$env:RUNNER_TEMP/portable"
-          $runtime = 'StockLLM/Resources/app/runtime'
-          $modules = "$runtime/apps/server/node_modules"
-          $exclude = @(
-            '--exclude', 'StockLLM/Resources/uninstall',
-            '--exclude', "$runtime/Lib/site-packages/numpy/*/tests",
-            '--exclude', "$modules/pino/test",
-            '--exclude', "$modules/pino-*/test",
-            '--exclude', "$modules/sonic-boom/test",
-            '--exclude', "$modules/thread-stream/test",
-            '--exclude', "$modules/@modelcontextprotocol/sdk/dist/*/examples",
-            '--exclude', "$modules/@earendil-works/pi-coding-agent/examples"
-          )
-          $pi = Get-Content -Raw apps/desktop/dist/server/node_modules/@earendil-works/pi-coding-agent/package.json | ConvertFrom-Json
-          if ($pi.version -eq '1.10.0' -and $pi.exports.'.'.import -eq './dist/index.js') {
-            $exclude += '--exclude', "$modules/@earendil-works/pi-coding-agent/dist/bundle"
-          }
-          & "$env:SystemRoot/System32/tar.exe" -xf apps/desktop/artifacts/stable-win-x64-StockLLM.tar.zst -C $stage.FullName @exclude
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $root = Join-Path $stage 'StockLLM'
-          $version = Get-Content -Raw "$root/Resources/version.json" | ConvertFrom-Json
-          if ($version.version -cne $metadata.version -or $version.hash -cne $metadata.hash) { throw "Unexpected application archive" }
-          $app = New-Item -ItemType Directory "$root/app"
-          Move-Item -LiteralPath "$root/bin","$root/Resources" -Destination $app.FullName
-          Copy-Item apps/desktop/build/launcher/Release/StockLLM.exe $root
-          $zip = "$PWD/apps/desktop/artifacts/StockLLM-$($version.version)-win-x64-portable.zip"
-          [IO.Compression.ZipFile]::CreateFromDirectory($stage.FullName,$zip,[IO.Compression.CompressionLevel]::SmallestSize,$false)
-          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
-          try {
-            $sizes = @{}
-            foreach ($entry in $archive.Entries) {
-              $part = switch -Regex ($entry.FullName) {
-                '/bin/bun\.exe$' { 'Bun'; break }
-                '/runtime/(Lib/|DLLs/|python[^/]*$)' { 'Python and plugins'; break }
-                '/runtime/Library/' { 'Python shared libraries'; break }
-                '/runtime/apps/server/' { 'Server'; break }
-                '/runtime/apps/web/' { 'Web'; break }
-                default { 'Desktop and other files' }
-              }
-              $sizes[$part] += $entry.Length
-            }
-            $total = ($archive.Entries | Measure-Object Length -Sum).Sum
-            "### Portable ZIP · {0:N2} MiB compressed · {1:N2} MiB extracted" -f ((Get-Item $zip).Length/1MB),($total/1MB) >> $env:GITHUB_STEP_SUMMARY
-            $sizes.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object {
-              "- {0}: {1:N2} MiB" -f $_.Key,($_.Value/1MB) >> $env:GITHUB_STEP_SUMMARY
-            }
-            if (!$archive.GetEntry('StockLLM/StockLLM.exe')) { throw "Missing Windows entry point" }
-            $sdk = "StockLLM/app/Resources/app/runtime/apps/server/node_modules/@earendil-works"
-            foreach ($file in 'pi-coding-agent/dist/index.js','pi-ai/dist/index.js','pi-mcp/dist/index.js','pi-codemode/dist/runtime/worker.js') {
-              if (!$archive.GetEntry("$sdk/$file")) { throw "Missing Agent dependency: $file" }
-            }
-            if (!($archive.Entries.FullName -match '/apps/server/dist/chunk-[^/]+\.js$')) { throw "Missing desktop service chunks" }
-            if ($archive.Entries.FullName -match '/(node_modules/(fastify|@stockllm)|numpy/[^/]+/tests)/') { throw "Unexpected development files" }
-            if ($archive.Entries.FullName -match '/(postgres|pg_ctl|initdb)\.exe$|/vector\.dll$|/node_modules/(pg|pg-[^/]+|pgpass|postgres-[^/]+|drizzle-orm)/|/(stockllm|market)\.db($|-)|/apps/server/dist/main\.js$') { throw "Unexpected PostgreSQL or local database files" }
-            if ($archive.Entries.FullName -match '^StockLLM/(workspace/|app/Resources/uninstall$)|(^|/)\.installer/|/auth\.json(\..*)?$|/database\.env$|/StockLLM-Setup\.exe$') { throw "Unexpected installer or user data" }
-            foreach ($file in 'bin/launcher.exe','bin/bun.exe','Resources/app/bun/index.js','Resources/app/runtime/apps/web/dist/index.html','Resources/app/runtime/apps/server/dist/desktop.js','Resources/app/runtime/python.exe','Resources/app/runtime/plugins/python/worker.py','Resources/app/runtime/Lib/site-packages/akshare/__init__.py','Resources/app/runtime/Lib/site-packages/baostock/__init__.py','Resources/app/runtime/Lib/site-packages/pypdf/__init__.py') {
-              if (!$archive.GetEntry("StockLLM/app/$file")) { throw "Missing $file" }
-            }
-          } finally {
-            $archive.Dispose()
-          }
-          $compiler = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
-          if (!$compiler) {
-            $compiler = Get-ChildItem "${env:ProgramFiles(x86)}/Inno Setup */ISCC.exe","$env:ProgramFiles/Inno Setup */ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
-          }
-          if (!$compiler) { throw 'Inno Setup compiler required' }
-          $chinese = Join-Path (Split-Path $compiler) 'Languages/ChineseSimplified.isl'
-          if (!(Test-Path $chinese)) {
-            $chinese = "$env:RUNNER_TEMP/ChineseSimplified.isl"
-            Invoke-WebRequest 'https://raw.githubusercontent.com/jrsoftware/issrc/6ef32198ef1f7b7b375cd4b6b90896c2a58eb4c2/Files/Languages/ChineseSimplified.isl' -OutFile $chinese
-            if ((Get-FileHash $chinese).Hash -ne 'E0B0B350E2245F3C5E65586DFE43D574F6E7F06F2261149ABA284954B3FC9A8D') { throw 'Unexpected translation file' }
-          }
-          & $compiler /Q "/DAppVersion=$($version.version)" "/DSourceRoot=$root" "/DChineseMessages=$chinese" apps/desktop/setup.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $setup = "$PWD/apps/desktop/artifacts/StockLLM-$($version.version)-win-x64-setup.exe"
-          foreach ($file in $zip,$setup) {
-            $digest = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$digest  $([IO.Path]::GetFileName($file))`n" | Set-Content "$file.sha256" -NoNewline -Encoding ascii
-            $key = if ($file -eq $zip) { 'sha' } else { 'setup_sha' }
-            "$key=$digest" >> $env:GITHUB_OUTPUT
-          }
-          if ($env:GITHUB_EVENT_NAME -eq 'push') { Move-Item -LiteralPath RELEASE.md -Destination apps/desktop/artifacts/RELEASE.md }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Package and verify Windows artifacts
+        id: package
+        run: ./scripts/ci-package-windows.ps1
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: StockLLM-Windows-x64
           overwrite: true
@@ -281,14 +216,16 @@ jobs:
       ZIP_SHA: ${{ needs.desktop.outputs.sha }}
       SETUP_SHA: ${{ needs.desktop.outputs.setup_sha }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: StockLLM-Windows-x64
           path: payload
-      - name: Verify Windows artifacts
+      - name: Verify ${{ matrix.edition }} application
         env:
           RUNNER_KIND: ${{ runner.environment }}
           EDITION: ${{ matrix.edition }}
@@ -313,17 +250,21 @@ jobs:
       setup_check_id: ${{ steps.draft.outputs.setup_check_id }}
       check_id: ${{ steps.draft.outputs.check_id }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "26"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: StockLLM-Windows-x64
           path: payload
-      - id: draft
+      - name: Stage and verify release assets
+        id: draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -353,7 +294,8 @@ jobs:
       SETUP_CHECK_ID: ${{ needs.stage.outputs.setup_check_id }}
       CHECK_ID: ${{ needs.stage.outputs.check_id }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Download draft assets by ID
@@ -368,7 +310,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:SETUP_CHECK_ID" -H 'Accept: application/octet-stream' > installer.sha256
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Verify portable and installed startup, UI, API and shutdown
+      - name: Verify ${{ matrix.edition }} application
         env:
           RUNNER_KIND: ${{ runner.environment }}
           EDITION: ${{ matrix.edition }}
@@ -388,16 +330,15 @@ jobs:
       RELEASE_ID: ${{ needs.stage.outputs.release_id }}
       TAG_OBJECT: ${{ needs.version.outputs.object }}
     steps:
-      - name: Record the verified draft
-        shell: pwsh
+      - name: Record verified draft
         run: |
-          @{
-            tag=$env:TAG; commit=$env:GITHUB_SHA; object=$env:TAG_OBJECT
-            release_id=$env:RELEASE_ID; zip_id=$env:ZIP_ID; check_id=$env:CHECK_ID
-            setup_id=$env:SETUP_ID; setup_check_id=$env:SETUP_CHECK_ID; setup_sha=$env:SETUP_SHA
-            sha=$env:ZIP_SHA; run=$env:GITHUB_RUN_ID
-          } | ConvertTo-Json > verified.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+          jq -n '{
+            tag: env.TAG, commit: env.GITHUB_SHA, object: env.TAG_OBJECT, run: env.GITHUB_RUN_ID,
+            release_id: env.RELEASE_ID, zip_id: env.ZIP_ID, check_id: env.CHECK_ID, sha: env.ZIP_SHA,
+            setup_id: env.SETUP_ID, setup_check_id: env.SETUP_CHECK_ID, setup_sha: env.SETUP_SHA
+          }' > verified.json
+      - name: Upload draft verification receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-draft
           path: verified.json
@@ -415,10 +356,12 @@ jobs:
       TAG: ${{ inputs.tag }}
       RUN_ID: ${{ inputs.stage_run }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "26"
       - name: Require a successful tag workflow
@@ -434,7 +377,8 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" |
             jq -e '[.[].jobs[] | select(.conclusion == "success") | .name] as $passed |
               (["test", "dev-environment", "version", "desktop", "stage", "smoke"] - $passed) == []'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Download draft verification receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: verified-draft
           github-token: ${{ github.token }}
