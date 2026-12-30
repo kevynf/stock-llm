@@ -1,8 +1,10 @@
 name: CI
 run-name: >-
-  ${{ inputs.mode == 'publish' && format('Publish {0}', inputs.tag) ||
-      inputs.mode == 'verify' && 'Verify Windows builds' ||
-      github.ref_type == 'tag' && format('Stage {0}', github.ref_name) || '' }}
+  ${{ inputs.mode == 'publish' && format('ci(release): 发布 {0}', inputs.tag) ||
+      inputs.mode == 'verify' && 'ci(windows): 验收安装版和便携版' ||
+      github.ref_type == 'tag' && format('ci(release): 构建并验证 {0} 草稿', github.ref_name) ||
+      github.event_name == 'pull_request' && format('ci(pr): 验证合并请求 #{0}', github.event.number) ||
+      format('ci(push): 验证 {0} 分支', github.ref_name) }}
 
 on:
   push:
