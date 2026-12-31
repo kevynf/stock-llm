@@ -4,7 +4,9 @@
 
 ## [Unreleased]
 
-### Research workbench preview
+## [0.4.0] - 2026-12-31
+
+### Research workbench
 
 - **Web search** — Enable Exa or Tavily in MCP settings and authorize search and page extraction separately.
 - **Built-in AKTools MCP** — Enable interface search, parameter descriptions and data queries in MCP settings. The service starts on demand.
@@ -22,6 +24,7 @@
 - Choose a per-user installer or portable ZIP. Each uses its own SQLite workspace. Uninstalling preserves your data.
 - Choose Simplified Chinese or English in setup, customize the installation folder and shortcuts, and optionally launch after installation.
 - A separate splash screen animates while the local service and WebView2 start. Window and tray icons adapt to light and dark themes.
+- Restoring the workbench from the system tray reuses the window and preserves the current page and unsent input.
 - The client loads the Agent runtime on demand and wakes the worker when a task arrives.
 
 ### Fixed

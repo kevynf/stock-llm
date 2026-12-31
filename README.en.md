@@ -5,7 +5,7 @@
   <p><a href="README.md">简体中文</a> | <strong>English</strong></p>
   <p>
     <a href="https://github.com/kevynf/stock-llm/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/kevynf/stock-llm/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-    <a href="https://github.com/kevynf/stock-llm/releases"><img alt="Preview" src="https://img.shields.io/github/v/release/kevynf/stock-llm?include_prereleases"></a>
+    <a href="https://github.com/kevynf/stock-llm/releases"><img alt="Latest version" src="https://img.shields.io/github/v/release/kevynf/stock-llm?include_prereleases"></a>
     <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   </p>
 </div>
