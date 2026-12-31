@@ -59,6 +59,8 @@ $verify = {
     if ((Get-Content -Raw "$workspace/startup.ok") -cne $env:STOCKLLM_CHECK_VERSION) {
       throw 'WebView2 did not confirm the UI and API version'
     }
+    $timings = Get-Content -Raw "$workspace/startup.json" | ConvertFrom-Json
+    Write-Host "Desktop startup from app entry (ms) - service $($timings.service), window $($timings.window), navigation $($timings.navigation), page $($timings.page), workspace $($timings.workspace)"
     $prefix = [IO.Path]::GetFullPath($directory) + '\'
     foreach ($attempt in 1..20) {
       $remaining = Get-Process -Name StockLLM,launcher,bun,python -ErrorAction SilentlyContinue |

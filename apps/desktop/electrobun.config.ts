@@ -8,6 +8,8 @@ if (!version) throw new Error('找不到 StockLLM 版本')
 const development = process.env.ELECTROBUN_BUILD_ENV === 'dev'
 const workspace = development ? realpathSync(new URL('../../', import.meta.url)) : null
 const resources: Record<string,string> = {
+  'mark-light.ico': 'mark-light.ico',
+  'mark-dark.ico': 'mark-dark.ico',
   '../../package.json': 'runtime/package.json',
   '../../LICENSE': 'runtime/LICENSE',
   '../../skills': 'runtime/skills',
@@ -22,16 +24,19 @@ const resources: Record<string,string> = {
   'dist/runtime/Library/bin/{ffi-*,libbz2,libexpat,sqlite3}.dll': 'runtime/Library/bin',
 }
 
+const server = new URL(development ? '../server/' : './dist/server/',import.meta.url)
+const external = ['pino','typebox','quickjs-wasi','simple-statistics']
+const bundle = await Bun.build({
+  entrypoints:[join(realpathSync(server),development ? 'src/desktop.ts' : 'dist/desktop.js')],
+  target:'bun', format:'esm', splitting:true,
+  conditions:development ? ['stockllm-dev'] : undefined,
+  minify:development ? false : {whitespace:true,syntax:true},
+  external:[...external,'@earendil-works/*','vite'],
+  outdir:development ? join(realpathSync(server),'build') : join(import.meta.dirname,'dist/backend'),
+})
+if (!bundle.success) throw new AggregateError(bundle.logs,'桌面服务构建失败')
+
 if (!development) {
-  const server = new URL('./dist/server/',import.meta.url)
-  const external = ['pino','typebox','quickjs-wasi','simple-statistics']
-  const bundle = await Bun.build({
-    entrypoints:[join(realpathSync(server),'dist/desktop.js')],
-    target:'bun', format:'esm', splitting:true, minify:{whitespace:true,syntax:true},
-    external:[...external,'@earendil-works/*','vite'],
-    outdir:join(import.meta.dirname,'dist/backend'),
-  })
-  if (!bundle.success) throw new AggregateError(bundle.logs,'桌面服务构建失败')
   for (const output of bundle.outputs) {
     const name = basename(output.path)
     resources[`dist/backend/${name}`] = `runtime/apps/server/dist/${name}`

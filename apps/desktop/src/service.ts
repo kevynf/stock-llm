@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
 import { app, PATHS } from 'electrobun/main'
 
 declare const __STOCKLLM_WORKSPACE__: string | null
@@ -10,8 +11,8 @@ export const workspace = existsSync(join(directory,'installed.ini'))
   ? join(process.env.LOCALAPPDATA!, 'StockLLM', 'workspace')
   : join(directory,'workspace')
 
-type Connection = { origin: string; token?: string }
-let managed: Bun.Subprocess<'ignore','ignore','ignore'> | undefined
+type Connection = { origin: string; token: string }
+let managed: {worker:Worker; exited:Promise<number>} | undefined
 let current: Connection | undefined
 
 function localOrigin(address: string) {
@@ -37,18 +38,14 @@ async function ready(origin: string, signal: AbortSignal) {
 }
 
 export async function stopLocalService() {
-  const child = managed
+  const service = managed
   current = undefined
   managed = undefined
-  if (!child) return
+  if (!service) return
+  service.worker.postMessage('stop')
+  const timeout = setTimeout(() => void service.worker.terminate(), 30000)
   try {
-    child.disconnect()
-  } catch {
-    console.warn('本地服务的控制管道已关闭')
-  }
-  const timeout = setTimeout(() => child.kill(), 30000)
-  try {
-    return (await child.exited) ?? 1
+    return await service.exited
   } finally {
     clearTimeout(timeout)
   }
@@ -57,52 +54,47 @@ export async function stopLocalService() {
 async function launch(signal: AbortSignal): Promise<Connection> {
   const dev = !app.isPackaged && __STOCKLLM_WORKSPACE__
   const root = dev || join(PATHS.RESOURCES_FOLDER,'app','runtime')
-  const runtime = process.execPath
-  const cwd = join(root,'apps','server')
-  const entry = dev ? 'src/desktop.ts' : 'dist/desktop.js'
-  const args = dev ? ['--conditions=stockllm-dev',entry,'--dev'] : [entry]
+  const entry = join(root,'apps','server',dev ? 'build' : 'dist','desktop.js')
   const token = crypto.randomUUID()
-  if (!existsSync(join(cwd,entry))) throw new Error('缺少工作台运行文件，请完整解压 StockLLM。')
+  if (!existsSync(entry)) throw new Error('缺少工作台运行文件，请完整解压 StockLLM。')
   const home = dev ? join(root,'.stockllm-desktop') : workspace
   const env = { ...process.env }
   for (const name of Object.keys(env)) {
     if (/^(NODE_OPTIONS|NODE_PATH|NODE_CHANNEL_FD|NODE_UNIQUE_ID|ELECTRON_RUN_AS_NODE|BUN_INSPECT)$/i.test(name) ||
       /^(?:DATABASE_URL|PG[A-Z]+|STOCKLLM_(?!MCP_STDIO$|(?:EXA|TAVILY)_API_KEY$|MODEL|EMBEDDING_|PYTHON|(?:SEARCH_)?AKTOOLS_|LIVE_POOL_SIZE|CACHE_BUDGET_MB))/i.test(name)) delete env[name]
   }
+  signal.throwIfAborted()
+  const worker = new Worker(entry,{
+    workerData:{development:Boolean(dev)},
+    env:{ ...env, STOCKLLM_APP_TOKEN:token, STOCKLLM_HOST:host, STOCKLLM_HOME:home,
+      ...(!dev && { NODE_ENV:'production',
+        STOCKLLM_PYTHON:env.STOCKLLM_PYTHON || join(root,'python.exe') }) },
+  })
+  const exited = new Promise<number>(resolve => worker.once('exit',code => {
+    if (managed?.worker === worker) { managed = undefined; current = undefined }
+    resolve(code)
+  }))
+  managed = {worker,exited}
   const controller = AbortSignal.any([signal,AbortSignal.timeout(90000)])
+  const {promise,resolve,reject} = Promise.withResolvers<string>()
+  const abort = () => reject(new Error('工作台启动超时，请重试。'))
+  controller.addEventListener('abort',abort,{once:true})
+  worker.on('error', () => reject(new Error('本地服务启动失败，请检查运行文件。')))
+  worker.once('message',message => {
+    if (message?.type === 'ready' && typeof message.origin === 'string') resolve(message.origin)
+    else reject(new Error(message?.detail || '工作台返回了无效的启动信息。'))
+  })
+  void exited.then(() => reject(new Error('本地服务已退出，请检查程序和数据目录后重试。')))
   try {
-    const origin = await new Promise<string>((accept,reject) => {
-      const abort = () => reject(new Error('工作台启动超时，请重试。'))
-      controller.throwIfAborted()
-      controller.addEventListener('abort',abort,{once:true})
-      const finish = () => controller.removeEventListener('abort',abort)
-      managed = Bun.spawn([runtime,...args],{
-        cwd,windowsHide:true,stdin:'ignore',stdout:'ignore',stderr:'ignore',serialization:'json',
-        env:{ ...env, STOCKLLM_APP_TOKEN:token, STOCKLLM_HOST:host, STOCKLLM_HOME:home,
-          ...(!dev && { NODE_ENV:'production',
-            STOCKLLM_PYTHON:env.STOCKLLM_PYTHON || join(root,'python.exe') }) },
-        ipc(message) {
-          if (!message || typeof message !== 'object') return
-          if (message.type === 'ready' && typeof message.origin === 'string') {
-            finish()
-            accept(message.origin)
-          } else if (message.type === 'failed' && typeof message.detail === 'string') {
-            finish()
-            reject(new Error(message.detail))
-          }
-        },
-        onExit(child) {
-          finish()
-          if (managed === child) { managed = undefined; current = undefined }
-          reject(new Error('本地服务已退出，请检查程序和数据目录后重试。'))
-        },
-      })
-    })
-    current = {origin:localOrigin(origin),token}
+    const origin = localOrigin(await promise)
+    signal.throwIfAborted()
+    current = {origin,token}
     return current
   } catch (error) {
     await stopLocalService()
     throw error
+  } finally {
+    controller.removeEventListener('abort',abort)
   }
 }
 

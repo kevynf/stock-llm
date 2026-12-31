@@ -13,6 +13,9 @@ importers:
       '@types/bun':
         specifier: 1.4.4
         version: 1.4.4
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
       electrobun:
         specifier: 2.0.8
         version: 2.0.8

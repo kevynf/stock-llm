@@ -2,14 +2,21 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Electrobun, { app, BrowserWindow, PATHS, Tray, Utils, type ElectrobunEvent } from 'electrobun/main'
 import { connect, stopLocalService, workspace as workspaceDir } from './service.ts'
-import { setWindowIcon } from './window-icon.ts'
+import { dismissSplash, windowsIcons } from './window-icon.ts'
 import { createTrayMenu } from './tray-menu.ts'
 
 declare const __STOCKLLM_WORKSPACE__: string | null
-const iconPath = __STOCKLLM_WORKSPACE__
-  ? join(__STOCKLLM_WORKSPACE__, 'apps/desktop/icon.ico')
-  : join(PATHS.RESOURCES_FOLDER, 'app.ico')
+const iconDirectory = __STOCKLLM_WORKSPACE__
+  ? join(__STOCKLLM_WORKSPACE__, 'apps/desktop')
+  : join(PATHS.RESOURCES_FOLDER, 'app')
+const icons = process.platform === 'win32' ? windowsIcons(iconDirectory) : undefined
 const checkStartup = process.env.STOCKLLM_DESKTOP_CHECK === '1'
+const started = performance.now()
+const timings: Record<string,number> = {}
+function mark(stage: string) {
+  if (checkStartup) timings[stage] = Math.round(performance.now() - started)
+}
+
 const lifetime = new AbortController()
 let workspace: BrowserWindow | undefined
 let opening = false
@@ -32,8 +39,8 @@ function failStartup(detail: string) {
   }
 }
 
-function createTray() {
-  const tray = new Tray({ title: 'StockLLM', image: iconPath, template: false })
+function createTray(image: string) {
+  const tray = new Tray({ title: 'StockLLM', image, template: false })
   if (!tray.visible) return
   try {
     const showMenu = createTrayMenu()
@@ -54,12 +61,17 @@ function createTray() {
   }
 }
 
-const tray = !checkStartup && process.platform === 'win32' ? createTray() : undefined
+const tray = !checkStartup && icons ? createTray(icons.trayImage()) : undefined
+app.on('focus', () => {
+  if (workspace) icons?.apply(workspace, tray)
+})
 Electrobun.events.on('before-quit', (event: ElectrobunEvent<unknown, {allow:boolean}>) => {
   if (stopped) return
   event.response = {allow:false}
   if (lifetime.signal.aborted) return
   lifetime.abort()
+  dismissSplash()
+  workspace?.close()
   void stopLocalService().catch(() => 1).then(code => {
     tray?.remove()
     stopped = true
@@ -68,25 +80,40 @@ Electrobun.events.on('before-quit', (event: ElectrobunEvent<unknown, {allow:bool
 })
 app.on('close', () => {
   workspace = undefined
-  if (!tray?.visible || !keepRunning) quit(checkStartup ? 1 : 0)
+  if (!lifetime.signal.aborted && (!tray?.visible || !keepRunning)) quit(checkStartup ? 1 : 0)
 })
 
-function openWorkspace(origin: string, token?: string) {
+function openWorkspace(origin: string, token: string) {
   const window = new BrowserWindow({
     title: 'StockLLM',
-    url: `${origin}/`,
     frame: { width: 1280, height: 820 },
-    hidden: checkStartup,
-    activate: !checkStartup,
+    hidden: true,
+    activate: false,
     renderer: 'native',
     sandbox: true,
     allowedProtocols: { appData: false, views: false },
+    url: `${origin}/`,
     navigationRules: JSON.stringify(['^*', `${origin}/*`]),
-    preload: token ? `if (window === window.top && location.origin === ${JSON.stringify(origin)}) window.__STOCKLLM_TOKEN__ = ${JSON.stringify(token)}` : null,
+    preload: `if (window === window.top && location.origin === ${JSON.stringify(origin)}) window.__STOCKLLM_TOKEN__ = ${JSON.stringify(token)}`,
   })
   workspace = window
-  setWindowIcon(window, iconPath)
+  icons?.apply(window, tray)
+  mark('window')
+  const view = window.webview
+  const reveal = () => {
+    if (workspace !== window || lifetime.signal.aborted) return
+    clearTimeout(fallback)
+    dismissSplash()
+    if (!checkStartup) window.showInactive()
+  }
+  const fallback = setTimeout(reveal, 30_000)
+  Electrobun.events.once(`dom-ready-${view.id}`, () => {
+    mark('page')
+    reveal()
+  })
+  Electrobun.events.once(`close-${window.id}`, () => clearTimeout(fallback))
   if (checkStartup) {
+    view.on('will-navigate', () => mark('navigation'))
     let verified = false
     const marker = crypto.randomUUID()
     const timeout = setTimeout(() => {
@@ -96,7 +123,9 @@ function openWorkspace(origin: string, token?: string) {
       const { detail } = (event as { data: { detail: string } }).data
       if (verified || detail !== `${origin}/#${marker}`) return
       verified = true
+      mark('workspace')
       if (process.env.STOCKLLM_CHECK_VERSION) {
+        writeFileSync(join(workspaceDir,'startup.json'),JSON.stringify(timings))
         writeFileSync(join(workspaceDir,'startup.ok'),process.env.STOCKLLM_CHECK_VERSION)
       }
       clearTimeout(timeout)
@@ -109,6 +138,8 @@ function openWorkspace(origin: string, token?: string) {
         const health = await fetch('/api/v1/health').then(r => r.json())
         const expected = ${JSON.stringify(process.env.STOCKLLM_CHECK_VERSION || '')}
         if (health.status !== 'ok' || health.protocol_version !== 1 || (expected && health.version !== expected)) return
+        const threads = await fetch('/api/v1/threads', {headers:{'X-StockLLM-Token':${JSON.stringify(token)}}})
+        if (!threads.ok) return
         for (let i = 0; i < 100; i++) {
           if (document.querySelector('#root #research-question')?.getBoundingClientRect().width > 0) {
             location.hash = ${JSON.stringify(marker)}
@@ -122,21 +153,24 @@ function openWorkspace(origin: string, token?: string) {
 }
 
 async function showWorkspace() {
-  if (lifetime.signal.aborted || opening) return
+  if (lifetime.signal.aborted) return
   if (workspace) {
     if (workspace.isMinimized()) workspace.unminimize()
     workspace.show()
     return
   }
+  if (opening) return
   opening = true
   try {
     while (!lifetime.signal.aborted) {
       try {
         const {origin, token} = await connect(lifetime.signal)
+        mark('service')
         if (!lifetime.signal.aborted) openWorkspace(origin, token)
         return
       } catch (error) {
         if (lifetime.signal.aborted) return
+        dismissSplash()
         const detail = error instanceof Error ? error.message : '请检查本机服务。'
         if (checkStartup) {
           failStartup(detail)

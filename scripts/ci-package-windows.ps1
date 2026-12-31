@@ -58,7 +58,7 @@ try {
   if ($archive.Entries.FullName -match '/(node_modules/(fastify|@stockllm)|numpy/[^/]+/tests)/') { throw "Unexpected development files" }
   if ($archive.Entries.FullName -match '/(postgres|pg_ctl|initdb)\.exe$|/vector\.dll$|/node_modules/(pg|pg-[^/]+|pgpass|postgres-[^/]+|drizzle-orm)/|/(stockllm|market)\.db($|-)|/apps/server/dist/main\.js$') { throw "Unexpected PostgreSQL or local database files" }
   if ($archive.Entries.FullName -match '^StockLLM/(workspace/|app/Resources/uninstall$)|(^|/)\.installer/|/auth\.json(\..*)?$|/database\.env$|/StockLLM-Setup\.exe$') { throw "Unexpected installer or user data" }
-  foreach ($file in 'bin/launcher.exe','bin/bun.exe','Resources/app/bun/index.js','Resources/app/runtime/apps/web/dist/index.html','Resources/app/runtime/apps/server/dist/desktop.js','Resources/app/runtime/python.exe','Resources/app/runtime/plugins/python/worker.py','Resources/app/runtime/Lib/site-packages/akshare/__init__.py','Resources/app/runtime/Lib/site-packages/baostock/__init__.py','Resources/app/runtime/Lib/site-packages/pypdf/__init__.py') {
+  foreach ($file in 'bin/launcher.exe','bin/bun.exe','Resources/app/mark-light.ico','Resources/app/mark-dark.ico','Resources/app/bun/index.js','Resources/app/runtime/apps/web/dist/index.html','Resources/app/runtime/apps/server/dist/desktop.js','Resources/app/runtime/python.exe','Resources/app/runtime/plugins/python/worker.py','Resources/app/runtime/Lib/site-packages/akshare/__init__.py','Resources/app/runtime/Lib/site-packages/baostock/__init__.py','Resources/app/runtime/Lib/site-packages/pypdf/__init__.py') {
     if (!$archive.GetEntry("StockLLM/app/$file")) { throw "Missing $file" }
   }
 } finally {

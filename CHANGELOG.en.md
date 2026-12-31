@@ -20,6 +20,7 @@
 
 - Choose a per-user installer or portable ZIP. Each uses its own SQLite workspace. Uninstalling preserves your data.
 - Choose Simplified Chinese or English in setup, customize the installation folder and shortcuts, and optionally launch after installation.
+- A separate splash screen animates while the local service and WebView2 start. Window and tray icons adapt to light and dark themes.
 - The client loads the Agent runtime on demand and wakes the worker when a task arrives.
 
 ### Fixed

@@ -2,29 +2,19 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
+import { parentPort, workerData } from 'node:worker_threads'
 import { root } from './root.js'
 import { configureStorage, storage } from '@stockllm/database'
 import { openSqlite } from '@stockllm/database/sqlite'
 
 const lock = createServer(socket=>socket.destroy())
 let service: Awaited<ReturnType<typeof import('./application.js').startApplication>> | undefined
-let closing = false
-
-async function shutdown() {
-  if (closing) return
-  closing = true
-  try {
-    await service?.close()
-  } finally {
-    await storage?.close()
-    if (lock.listening) lock.close()
-    if (process.connected) process.disconnect()
-  }
-}
+const port = parentPort
+if (!port) throw new Error('请从 StockLLM 客户端打开工作台。')
 
 async function start() {
   const workspace = process.env.STOCKLLM_HOME
-  if (!workspace || !process.connected || !process.send || !process.env.STOCKLLM_APP_TOKEN?.trim()) {
+  if (!workspace || !process.env.STOCKLLM_APP_TOKEN?.trim()) {
     throw new Error('请从 StockLLM 客户端打开工作台。')
   }
   const data = join(workspace,'data')
@@ -48,22 +38,26 @@ async function start() {
   mkdirSync(data,{recursive:true,mode:0o700})
   configureStorage(await openSqlite(data))
   mkdirSync(join(agent,'skills'),{recursive:true,mode:0o700})
-  if (!process.connected) return shutdown()
   const {startApplication} = await import('./application.js')
-  service = await startApplication('127.0.0.1',0,root,process.argv.includes('--dev'),true)
-  if (!process.connected) return shutdown()
-  process.once('disconnect',shutdown)
-  process.once('SIGTERM',shutdown)
-  process.once('SIGINT',shutdown)
-  process.send({type:'ready',origin:service.origin})
+  service = await startApplication('127.0.0.1',0,root,workerData.development,true)
+  return service.origin
 }
 
+const stop = new Promise<void>(resolve => port.once('message', () => resolve()))
 try {
-  await start()
+  const origin = await start()
+  port.postMessage({type:'ready',origin})
+  await stop
 } catch (error) {
   const detail = error instanceof Error && /^[\u3400-\u9fff]/.test(error.message)
     ? error.message : '桌面工作台启动失败，请检查目录权限、数据库和程序文件。'
-  if (process.connected) process.send?.({type:'failed',detail})
-  process.exitCode = 1
-  await shutdown()
+  port.postMessage({type:'failed',detail})
+} finally {
+  try {
+    await service?.close()
+  } finally {
+    await storage?.close()
+    if (lock.listening) lock.close()
+    port.close()
+  }
 }
