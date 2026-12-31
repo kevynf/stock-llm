@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/stockllm-icon.svg" width="88" height="88" alt="StockLLM logo">
+  <img src="apps/web/public/brand-mark.svg" width="88" height="88" alt="StockLLM logo">
   <h1>StockLLM</h1>
   <p>A personal research workspace for Chinese A-shares</p>
   <p><a href="README.md">简体中文</a> | <strong>English</strong></p>
@@ -30,16 +30,21 @@ Financial statements come from East Money. BaoStock, AKShare and other providers
 
 ## Interface preview
 
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="docs/assets/research-chat.png" alt="Compare where three bank stocks closed within their daily ranges over 31 trading days"><br>Research chat</td>
-    <td width="50%" align="center"><img src="docs/assets/calculation-details.png" alt="Inspect the results, input data and script used in a calculation"><br>Calculation details</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/assets/stock-research.png" alt="Daily candles, trading volume and data source for Yili over 120 days"><br>Price and volume</td>
-    <td align="center"><img src="docs/assets/research-board.png" alt="Track China Merchants Bank prices and disclosures and compare return on equity across three banks"><br>Custom board</td>
-  </tr>
-</table>
+### Research chat
+
+![Compare where three bank stocks closed within their daily ranges over 31 trading days](docs/assets/research-chat.png)
+
+### Calculation details
+
+![Inspect the results, input data and script used in a calculation](docs/assets/calculation-details.png)
+
+### Price and volume
+
+![Daily candles, trading volume and data source for Yili over 120 days](docs/assets/stock-research.png)
+
+### Custom board
+
+![Track China Merchants Bank prices and disclosures and compare return on equity across three banks](docs/assets/research-board.png)
 
 ## Quick start
 

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/stockllm-icon.svg" width="88" height="88" alt="StockLLM 标志">
+  <img src="apps/web/public/brand-mark.svg" width="88" height="88" alt="StockLLM 标志">
   <h1>StockLLM</h1>
   <p>个人 A 股研究工作台</p>
   <p><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
@@ -30,16 +30,21 @@ StockLLM 是一款面向 A 股市场的 AI 投研工作台，支持自然语言�
 
 ## 界面预览
 
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="docs/assets/research-chat.png" alt="对比三家银行最近 31 个交易日的收盘位置"><br>研究对话</td>
-    <td width="50%" align="center"><img src="docs/assets/calculation-details.png" alt="查看计算结果、输入数据和执行脚本"><br>计算依据</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/assets/stock-research.png" alt="伊利股份近 120 天的日 K 线、成交量和数据来源"><br>个股行情</td>
-    <td align="center"><img src="docs/assets/research-board.png" alt="跟踪招商银行行情和公告，对比三家银行的净资产收益率"><br>自由看板</td>
-  </tr>
-</table>
+### 研究对话
+
+![对比三家银行最近 31 个交易日的收盘位置](docs/assets/research-chat.png)
+
+### 计算依据
+
+![查看计算结果、输入数据和执行脚本](docs/assets/calculation-details.png)
+
+### 个股行情
+
+![伊利股份近 120 天的日 K 线、成交量和数据来源](docs/assets/stock-research.png)
+
+### 自由看板
+
+![跟踪招商银行行情和公告，对比三家银行的净资产收益率](docs/assets/research-board.png)
 
 ## 快速开始
 
