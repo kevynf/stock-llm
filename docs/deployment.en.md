@@ -28,7 +28,11 @@ First launch creates a SQLite database. Existing PostgreSQL workspaces are not m
 | `workspace/data/market.db` | Rebuildable market data cache |
 | `workspace/data/workspaces/<conversation ID>/` | Current files in `files/` and previous versions in `history/` |
 
-Keep `workspace` private. Closing the window leaves scheduled tasks running by default. Clear **关闭窗口时最小化到托盘** (Minimize to tray on close) to quit on close. Select **退出 StockLLM** (Exit StockLLM) before moving the portable folder. Quitting interrupts active research.
+Keep `workspace` private.
+
+By default, closing the window hides it in the system tray. The current page and unsent input stay in memory, and scheduled tasks continue to run. Select **显示工作台** (Show workspace) from the tray menu to return.
+
+To quit on close, clear **关闭窗口时最小化到托盘** (Minimize to tray on close). Select **退出 StockLLM** (Exit StockLLM) before moving the portable folder. Quitting interrupts active research.
 
 Desktop runs the local service with bundled Bun. Personal document search uses SQLite FTS5 and can compute vector similarity locally when an embedding model is configured and authorized. Self-hosting uses Node.js, PostgreSQL and pgvector. The two workspaces are independent and do not sync.
 

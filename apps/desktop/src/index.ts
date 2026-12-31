@@ -12,6 +12,7 @@ const iconDirectory = __STOCKLLM_WORKSPACE__
 const icons = process.platform === 'win32' ? windowsIcons(iconDirectory) : undefined
 const checkStartup = process.env.STOCKLLM_DESKTOP_CHECK === '1'
 const started = performance.now()
+const startedAt = Date.now()
 const timings: Record<string,number> = {}
 function mark(stage: string) {
   if (checkStartup) timings[stage] = Math.round(performance.now() - started)
@@ -19,6 +20,7 @@ function mark(stage: string) {
 
 const lifetime = new AbortController()
 let workspace: BrowserWindow | undefined
+let pageReady = false
 let opening = false
 let keepRunning = true
 let exitCode = 0
@@ -62,6 +64,11 @@ function createTray(image: string) {
 }
 
 const tray = !checkStartup && icons ? createTray(icons.trayImage()) : undefined
+Electrobun.events.on('will-close', (event: ElectrobunEvent<{id:number}, {allow:boolean}>) => {
+  if (lifetime.signal.aborted || !pageReady || !keepRunning || !tray?.visible || workspace?.id !== event.data.id) return
+  event.response = {allow:false}
+  workspace.hide()
+})
 app.on('focus', () => {
   if (workspace) icons?.apply(workspace, tray)
 })
@@ -78,9 +85,11 @@ Electrobun.events.on('before-quit', (event: ElectrobunEvent<unknown, {allow:bool
     Utils.quit(exitCode || code || 0)
   })
 })
-app.on('close', () => {
+Electrobun.events.on('close', (event: ElectrobunEvent<{id:number}, unknown>) => {
+  if (workspace?.id !== event.data.id) return
   workspace = undefined
-  if (!lifetime.signal.aborted && (!tray?.visible || !keepRunning)) quit(checkStartup ? 1 : 0)
+  pageReady = false
+  if (!lifetime.signal.aborted) quit(checkStartup ? 1 : 0)
 })
 
 function openWorkspace(origin: string, token: string) {
@@ -97,31 +106,48 @@ function openWorkspace(origin: string, token: string) {
     preload: `if (window === window.top && location.origin === ${JSON.stringify(origin)}) window.__STOCKLLM_TOKEN__ = ${JSON.stringify(token)}`,
   })
   workspace = window
-  icons?.apply(window, tray)
   mark('window')
   const view = window.webview
+  async function onTimeout() {
+    if (workspace !== window || lifetime.signal.aborted) return
+    if (checkStartup) return failStartup('WebView2 未能验证工作台和 API')
+    if (pageReady) return
+    const { response } = await Utils.showMessageBox({
+      title: 'StockLLM', type: 'warning', message: '工作台仍在启动',
+      detail: 'WebView2 尚未完成加载。可以继续等待，或退出后重新打开。',
+      buttons: ['继续等待', '退出'], defaultId: 0, cancelId: 0,
+    })
+    if (response === 1) quit()
+    else if (!pageReady && !lifetime.signal.aborted) timeout = setTimeout(onTimeout, 60_000)
+  }
+  let timeout = setTimeout(onTimeout, 60_000)
   const reveal = () => {
     if (workspace !== window || lifetime.signal.aborted) return
-    clearTimeout(fallback)
-    dismissSplash()
-    if (!checkStartup) window.showInactive()
-  }
-  const fallback = setTimeout(reveal, 30_000)
-  Electrobun.events.once(`dom-ready-${view.id}`, () => {
     mark('page')
-    reveal()
+    pageReady = true
+    if (!checkStartup) {
+      clearTimeout(timeout)
+      window.showInactive()
+    }
+    dismissSplash()
+  }
+  Electrobun.events.once(`dom-ready-${view.id}`, reveal)
+  Electrobun.events.once(`close-${window.id}`, () => {
+    clearTimeout(timeout)
+    Electrobun.events.off(`dom-ready-${view.id}`, reveal)
   })
-  Electrobun.events.once(`close-${window.id}`, () => clearTimeout(fallback))
   if (checkStartup) {
-    view.on('will-navigate', () => mark('navigation'))
+    Electrobun.events.once(`will-navigate-${view.id}`, () => mark('navigation'))
     let verified = false
     const marker = crypto.randomUUID()
-    const timeout = setTimeout(() => {
-      failStartup('WebView2 未能验证工作台和 API')
-    }, 60_000)
-    window.webview.on('did-navigate-in-page', event => {
+    view.on('did-navigate-in-page', event => {
       const { detail } = (event as { data: { detail: string } }).data
-      if (verified || detail !== `${origin}/#${marker}`) return
+      const prefix = `${origin}/#${marker}:`
+      if (verified || typeof detail !== 'string' || !detail.startsWith(prefix)) return
+      const values = detail.slice(prefix.length).split(',').map(Number)
+      if (values.length !== 5 || !values.every(Number.isSafeInteger)) return
+      const [navigationStart, response, interactive, load, elapsed] = values
+      Object.assign(timings, { navigationStart, response, interactive, load, afterLoad: elapsed - load })
       verified = true
       mark('workspace')
       if (process.env.STOCKLLM_CHECK_VERSION) {
@@ -132,8 +158,8 @@ function openWorkspace(origin: string, token: string) {
       console.log('StockLLM WebView2 and API ready')
       quit()
     })
-    window.webview.on('dom-ready', () => {
-      window.webview.executeJavascript(`(async () => {
+    view.on('dom-ready', () => {
+      view.executeJavascript(`(async () => {
         if (location.origin !== ${JSON.stringify(origin)}) return
         const health = await fetch('/api/v1/health').then(r => r.json())
         const expected = ${JSON.stringify(process.env.STOCKLLM_CHECK_VERSION || '')}
@@ -142,7 +168,9 @@ function openWorkspace(origin: string, token: string) {
         if (!threads.ok) return
         for (let i = 0; i < 100; i++) {
           if (document.querySelector('#root #research-question')?.getBoundingClientRect().width > 0) {
-            location.hash = ${JSON.stringify(marker)}
+            const nav = performance.getEntriesByType('navigation')[0]
+            location.hash = ${JSON.stringify(marker)} + ':' +
+              [performance.timeOrigin - ${startedAt}, nav.responseEnd, nav.domInteractive, nav.loadEventEnd, performance.now()].map(Math.round).join(',')
             return
           }
           await new Promise(resolve => setTimeout(resolve, 150))
@@ -150,11 +178,14 @@ function openWorkspace(origin: string, token: string) {
       })()`)
     })
   }
+  icons?.apply(window, tray)
+  mark('icons')
 }
 
 async function showWorkspace() {
   if (lifetime.signal.aborted) return
   if (workspace) {
+    if (!pageReady) return
     if (workspace.isMinimized()) workspace.unminimize()
     workspace.show()
     return

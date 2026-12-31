@@ -60,7 +60,9 @@ $verify = {
       throw 'WebView2 did not confirm the UI and API version'
     }
     $timings = Get-Content -Raw "$workspace/startup.json" | ConvertFrom-Json
-    Write-Host "Desktop startup from app entry (ms) - service $($timings.service), window $($timings.window), navigation $($timings.navigation), page $($timings.page), workspace $($timings.workspace)"
+    Write-Host "Desktop startup from app entry (ms) - service $($timings.service), window $($timings.window), icons $($timings.icons), navigation callback $($timings.navigation), navigation start $($timings.navigationStart), page callback $($timings.page), workspace $($timings.workspace)"
+    Write-Host "WebView2 from navigation start (ms) - response $($timings.response), interactive $($timings.interactive), load $($timings.load), additional time to verification $($timings.afterLoad)"
+    Get-Content "$directory/startup.out" | Where-Object { $_ -like 'Native splash:*' }
     $prefix = [IO.Path]::GetFullPath($directory) + '\'
     foreach ($attempt in 1..20) {
       $remaining = Get-Process -Name StockLLM,launcher,bun,python -ErrorAction SilentlyContinue |
