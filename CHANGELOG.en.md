@@ -15,6 +15,7 @@
 - **Automation** — Schedule recurring reviews or disclosure tracking in chat. Run a trial before confirming. Incomplete data leaves the last valid result intact.
 - **Stock screening** — Review strategy and metric rankings, ties and reasons for exclusions. Reuse the strategy for future reviews.
 - **Knowledge and tools** — Search authorized PDFs, Markdown and text files. Extend research methods and tools with Skills and MCP.
+- **Interface** — Counts and status messages appear separately from action labels. On narrow screens, citation summaries appear below the title so the source and page number are easier to check.
 
 ### Windows client
 

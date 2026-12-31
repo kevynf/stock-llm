@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import type { McpServer, McpTool } from '@stockllm/contracts'
 import { request } from '@/api'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
@@ -36,12 +37,14 @@ export function McpDiscovery({ name, url, builtin, tools, onChange }: Pick<McpSe
     </Field>
     <RequestError error={discovery.error} />
     {discovery.data && <FieldSet className="max-h-52 overflow-y-auto">
-      <FieldLegend variant="label">发现 {discovery.data.length} 项工具</FieldLegend>
+      <FieldLegend variant="label">工具列表<Badge variant="secondary" className="ml-2">{discovery.data.length} 项</Badge></FieldLegend>
       {discovery.data.map(tool => <Field key={tool.name} orientation="horizontal" data-disabled={!tool.read_only}>
         <Checkbox id={`tool-${tool.name}`} disabled={!tool.read_only} checked={tools.includes(tool.name)}
           onCheckedChange={checked => onChange(checked ? [...tools,tool.name] : tools.filter(name => name !== tool.name))} />
-        <FieldLabel htmlFor={`tool-${tool.name}`} className="min-w-0 flex-col gap-1 wrap-anywhere">
-          {tool.name}{!tool.read_only && ' · 缺少只读声明'}
+        <FieldLabel htmlFor={`tool-${tool.name}`} className="min-w-0 flex-col items-start gap-1 wrap-anywhere">
+          <span className="flex flex-wrap items-center gap-2">
+            {tool.name}{!tool.read_only && <Badge variant="outline">缺少只读声明</Badge>}
+          </span>
           {tool.description && <span className="line-clamp-2 text-xs text-muted-foreground">{tool.description}</span>}
         </FieldLabel>
       </Field>)}

@@ -105,7 +105,10 @@ function Files({id}:{id:string}) {
         </div>
         {!!file?.versions.length && <h3 className="text-sm font-medium">历史版本</h3>}
         {file?.versions.map(version=><Button variant="ghost" disabled={pending} key={version}
-          onClick={()=>load.mutate({name:draft.name,version})}><RotateCcw />载入 {formatDataTime(new Date(Number(version.split('-')[0])).toISOString())}</Button>)}
+          className="justify-between" onClick={()=>load.mutate({name:draft.name,version})}>
+          <span className="truncate tabular-nums">{formatDataTime(new Date(Number(version.split('-')[0])).toISOString())}</span>
+          <span className="inline-flex items-center gap-1"><RotateCcw data-icon="inline-start" />载入</span>
+        </Button>)}
       </>}
     </>}
     {confirm && <ConfirmAction title="更新 AGENTS.md？" description="此文件将自动作为所在对话后续研究的工作说明。"

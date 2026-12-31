@@ -11,13 +11,14 @@ import { Spinner } from '@/components/ui/spinner'
 
 type Stock = { code: string; name: string; sector?: string }
 
-export function StockPicker({ mode, codes, onChange, mcp, single = false, label = '研究股票', showWatchlist = true }: {
+export function StockPicker({ mode, codes, onChange, mcp, single = false, label = '研究股票', maxCompanies, showWatchlist = true }: {
   mode: Mode
   mcp?: McpServer[]
   codes: string[]
   onChange: (codes: string[]) => void
   single?: boolean
   label?: string
+  maxCompanies?: number
   showWatchlist?: boolean
 }) {
   const id = useId()
@@ -56,7 +57,13 @@ export function StockPicker({ mode, codes, onChange, mcp, single = false, label 
   const suggestions = input ? (input === search ? results.data : []) : showWatchlist ? watchlist.data : []
   const canAdd = valid || (input === search && results.data?.length === 1)
   return <Field>
-    <FieldLabel htmlFor={id}>{label}{server && ` · MCP ${server.name}`}</FieldLabel>
+    <div className="flex flex-wrap items-center gap-2">
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {maxCompanies !== undefined && <span className="text-xs text-muted-foreground tabular-nums" role="status">
+        已选 {codes.length} / {maxCompanies} 家公司
+      </span>}
+    </div>
+    {server && <FieldDescription className="wrap-anywhere">通过 MCP 服务「{server.name}」搜索</FieldDescription>}
     <InputGroup>
       <InputGroupInput
         id={id}
@@ -90,7 +97,8 @@ export function StockPicker({ mode, codes, onChange, mcp, single = false, label 
         disabled={codes.includes(stock.code)}
         onClick={() => choose([stock])}
       >
-        {!input && <Star data-icon="inline-start" />}<span className="truncate">{stock.name}</span> {stock.code}
+        {!input && <Star data-icon="inline-start" />}<span className="truncate">{stock.name}</span>
+        <span className="text-muted-foreground tabular-nums">{stock.code}</span>
       </Button>)}
     </div>}
     {!!codes.length && <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
@@ -103,7 +111,8 @@ export function StockPicker({ mode, codes, onChange, mcp, single = false, label 
         onClick={() => onChange(codes.filter(item => item !== code))}
         aria-label={`取消选择 ${code}`}
       >
-        <span className="truncate">{names[code] || watchlist.data?.find(item => item.code === code)?.name}</span> {code}
+        <span className="truncate">{names[code] || watchlist.data?.find(item => item.code === code)?.name}</span>
+        <span className="text-muted-foreground tabular-nums">{code}</span>
         <X data-icon="inline-end" />
       </Button>)}
     </div>}

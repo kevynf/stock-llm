@@ -1,5 +1,6 @@
 import { lazy, memo, useMemo, useState, type ReactNode } from 'react'
 import { AsyncContent } from '@/components/AsyncContent'
+import { StockLLMIcon } from '@/components/StockLLMIcon'
 import { useDocuments } from '@/hooks/use-documents'
 import { Activity, CalendarClock, Check, CircleAlert, FileText, MessageCirclePlus, Wrench } from 'lucide-react'
 import type { Bar, Block, Run, RunEvent } from '@stockllm/contracts'
@@ -233,7 +234,7 @@ export const ResearchTurn = memo(function ResearchTurn({ run, ask, onOpenChat, t
       <Message>
         <MessageContent className="gap-3">
           <MessageHeader className="flex-wrap gap-2 px-0">
-            <img src="/brand-mark.svg" alt="" className="size-4" />
+            <StockLLMIcon aria-hidden="true" className="size-4 shrink-0" />
             <span>StockLLM</span>
             <span>{formatDataTime(run.created_at)}</span>
             {run.data_mode !== 'live' && <Badge variant="secondary">已停用来源 · 不可用于研究</Badge>}

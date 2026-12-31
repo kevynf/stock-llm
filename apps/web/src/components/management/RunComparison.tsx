@@ -23,7 +23,7 @@ function EvidenceChanges({ earlier, later }: { earlier: Run; later: Run }) {
   const before = evidenceById(earlier.blocks)
   const after = evidenceById(later.blocks)
   const groups = {
-    added: { label: '后次新增', items: [...after.values()].filter(item => !before.has(item.id)) },
+    added: { label: '仅后次', items: [...after.values()].filter(item => !before.has(item.id)) },
     removed: { label: '仅前次', items: [...before.values()].filter(item => !after.has(item.id)) },
     shared: { label: '共同引用', items: [...after.values()].filter(item => before.has(item.id)) },
   }
@@ -40,10 +40,10 @@ function EvidenceChanges({ earlier, later }: { earlier: Run; later: Run }) {
     <FieldGroup className="gap-3">
       <Field>
         <FieldTitle id={id}>引用变化</FieldTitle>
-        <ToggleGroup aria-labelledby={id} size="sm" variant="outline" className="max-w-full flex-wrap" value={[group]}
+        <ToggleGroup aria-labelledby={id} size="sm" variant="outline" spacing={1} className="max-w-full flex-wrap" value={[group]}
           onValueChange={([value]) => { if (value) setGroup(value as keyof typeof groups) }}>
           {Object.entries(groups).map(([key, entry]) => <ToggleGroupItem value={key} key={key}>
-            {entry.label} {entry.items.length}
+            {entry.label}<span className="text-xs text-muted-foreground tabular-nums">{entry.items.length} 项</span>
           </ToggleGroupItem>)}
         </ToggleGroup>
         <FieldDescription>按引用标识对照。引用增减可能源于研究范围或版本变化，请核对原文。</FieldDescription>

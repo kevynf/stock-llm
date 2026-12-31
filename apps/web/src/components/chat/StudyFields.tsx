@@ -4,6 +4,7 @@ import { shanghaiToday } from '@/lib/date'
 import { useDocuments } from '@/hooks/use-documents'
 import type { Strategy, Study } from '@stockllm/contracts'
 import { usePreferences, useSkills } from '@/hooks/use-preferences'
+import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
@@ -75,12 +76,16 @@ export function ContextFields({ study, change, chatId, automationId, attachmentC
       </Field>
       <Field orientation="horizontal" data-disabled={hasFiles}>
         <Checkbox id={`${id}-knowledge`} checked={knowledge} disabled={hasFiles} onCheckedChange={checked => change({ use_knowledge: checked, document_ids: undefined })} />
-        <FieldLabel htmlFor={`${id}-knowledge`}>知识库资料{hasFiles && '（本次含附件）'}</FieldLabel>
+        <FieldLabel htmlFor={`${id}-knowledge`} className="flex-wrap">
+          知识库资料{hasFiles && <Badge variant="outline">本次含附件</Badge>}
+        </FieldLabel>
       </Field>
       <Field orientation="horizontal" data-disabled={!mcpAvailable && !study.use_mcp}>
         <Checkbox id={`${id}-mcp`} checked={study.use_mcp ?? false} disabled={!mcpAvailable && !study.use_mcp}
           onCheckedChange={checked => change({use_mcp:checked,mcp_scope:checked ? enabledMcp : undefined})} />
-        <FieldLabel htmlFor={`${id}-mcp`}>已授权的 MCP 工具{!mcpAvailable && '（未配置）'}</FieldLabel>
+        <FieldLabel htmlFor={`${id}-mcp`} className="flex-wrap">
+          已授权的 MCP 工具{prefs.data && !mcpAvailable && <Badge variant="outline">暂无可用工具</Badge>}
+        </FieldLabel>
       </Field>
       {study.use_mcp && <FieldDescription className="wrap-anywhere">{mcpSummary(study.mcp_scope)}</FieldDescription>}
       {study.use_mcp && mcpAvailable && mcpSummary(study.mcp_scope) !== mcpSummary(enabledMcp) &&

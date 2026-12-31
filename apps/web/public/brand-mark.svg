@@ -1,12 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-24 -24 560 560" aria-hidden="true">
-  <g
-    fill="none"
-    stroke="#fafafa"
-    stroke-width="42"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  >
-    <path d="M234 256L78 216C64 212 56 202 56 187V68C56 47 73 31 92 31H470C491 31 506 47 506 68V171C506 192 490 208 470 208H280"/>
-    <path d="M280 208L432 250C448 254 457 269 457 286V397C457 417 442 433 422 433H384V480L321 433H39C20 433 7 418 7 398V290C7 270 22 255 40 255H233"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-labelledby="title"
+  fill="none" stroke="#18181b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">StockLLM</title>
+  <style>
+    @media (prefers-color-scheme: dark) { svg { stroke: #fafafa; } }
+  </style>
+  <path d="M10 12 6.2 10.33A2 2 0 0 1 5 8.5V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-5l3.8 1.67a2 2 0 0 1 1.2 1.83V16a2 2 0 0 1-2 2h-1v3l-4-3H5a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2Z"/>
 </svg>

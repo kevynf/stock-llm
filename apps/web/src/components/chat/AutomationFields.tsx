@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useWatchlist } from '@/hooks/use-watchlist'
 import { StockPicker } from './StockPicker'
-import { companyLimitIssue, documentLimitIssue, mcpSummary, outputBudget, outputBudgetIssue, strategies } from '@/lib/study'
+import { companyLimit, companyLimitIssue, documentLimitIssue, mcpSummary, outputBudget, outputBudgetIssue, strategies } from '@/lib/study'
 import { ContextFields, StrategyField } from './StudyFields'
 
 const triggers: Record<Trigger, string> = {
@@ -108,11 +108,11 @@ export function AutomationScope({ study, change, scope }: {
         <ToggleGroupItem value="watchlist">运行时自选股</ToggleGroupItem>
       </ToggleGroup>
       {study.watchlist && <FieldDescription className="max-h-20 overflow-y-auto">
-        每次执行时读取最新自选股，最多 20 家。{scope.companies && `当前 ${scope.count} 家 · ${scope.companies}`}
+        每次执行时读取最新自选股，最多 {companyLimit} 家。{scope.companies && `当前 ${scope.count} 家 · ${scope.companies}`}
       </FieldDescription>}
     </Field>
     {!study.watchlist && <StockPicker mode={study.data_mode} codes={study.codes} mcp={study.use_mcp ? study.mcp_scope : undefined}
-      label={`研究公司 · 已选 ${scope.count} / 20`} onChange={codes => change({ codes })} />}
+      label="研究公司" maxCompanies={companyLimit} onChange={codes => change({ codes })} />}
     {scope.issue && <FieldDescription role="status">{scope.issue}
       {study.watchlist && scope.retry && <Button type="button" variant="link" size="xs" onClick={() => void scope.retry?.()}>重试</Button>}
     </FieldDescription>}

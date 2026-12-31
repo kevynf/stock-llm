@@ -88,7 +88,7 @@ export function TileDrawer({tiles,pending,generating,onClose,onGenerate,onEdit,o
       </InputGroup>
     </form>
     <section className="flex flex-col gap-2">
-      <div className="flex items-center gap-2"><h3 className="text-sm font-medium">我的磁贴</h3><Badge variant="secondary">{saved.length}</Badge></div>
+      <div className="flex items-center gap-2"><h3 className="text-sm font-medium">我的磁贴</h3><Badge variant="secondary">{saved.length} 张</Badge></div>
       <p className="text-xs leading-5 text-muted-foreground">{saved.length
         ? '放到看板后按默认数据源刷新，对话保留原始快照。'
         : '生成的磁贴和从对话收藏的内容都会先放在这里。'}</p>

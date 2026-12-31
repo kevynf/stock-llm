@@ -1,4 +1,5 @@
 import type { Run } from '@stockllm/contracts'
+import { Badge } from '@/components/ui/badge'
 import { Field, FieldDescription, FieldTitle } from '@/components/ui/field'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { evidenceById } from '@/components/chat/Evidence'
@@ -57,7 +58,7 @@ export function MetricChanges({ earlier, later }: { earlier: Run; later: Run }) 
     return [{ key, item, period, first, second }]
   })
   return <Field className="min-w-0">
-    <FieldTitle>指标变化 · {changes.length}</FieldTitle>
+    <FieldTitle>指标变化<Badge variant="secondary">{changes.length} 项</Badge></FieldTitle>
     <FieldDescription>财报按同一报告期核对，筛选结果和收盘价按两次快照日期核对。未收录表示该次结果中没有这一项。</FieldDescription>
     {!!changes.length && <div className="max-h-64 overflow-auto">
       <Table className="tabular-nums">

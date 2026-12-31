@@ -53,7 +53,7 @@ export function TileEditor({tile,tiles,stale,pending,error,onSave,onClose}: Prop
               onChange={event => setDraft({...draft,title:event.target.value})} />
           </Field>
           {!personal && <StockPicker mode={spec.data_mode} codes={spec.codes} single={maxCodes === 1}
-            label={maxCodes === 1 ? '研究股票' : '研究股票（最多六家）'}
+            maxCompanies={maxCodes === 1 ? undefined : maxCodes}
             onChange={codes => setDraft({...draft,spec:{...spec,codes}})} />}
           {invalid && <FieldError>请选择{maxCodes === 1 ? '一家' : '一至六家'}公司。</FieldError>}
           {spec.kind === 'financials' && <Field>

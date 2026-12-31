@@ -5,6 +5,7 @@ import { documentAccept, documentIssue, importDocument } from '@/hooks/use-docum
 import { usePreferences } from '@/hooks/use-preferences'
 import { RequestError } from '@/components/management/Management'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -87,7 +88,9 @@ export function ImportDocument({ onClose }: { onClose: () => void }) {
           {file && /\.pdf$/i.test(file.name) && <FieldDescription>PDF 由本机可选的 pypdf 插件按页提取文字，不支持纯扫描件。</FieldDescription>}
           <Field orientation="horizontal" data-disabled={!prefs.data?.embedding_configured}>
             <Checkbox id="library-embed" checked={allowEmbedding} disabled={!prefs.data?.embedding_configured} onCheckedChange={setEmbedding} />
-            <FieldLabel htmlFor="library-embed">允许向量化此文档{!prefs.data?.embedding_configured && '（服务未就绪）'}</FieldLabel>
+            <FieldLabel htmlFor="library-embed" className="flex-wrap">
+              允许向量化此文档{prefs.data && !prefs.data.embedding_configured && <Badge variant="outline">服务未就绪</Badge>}
+            </FieldLabel>
           </Field>
           {allowEmbedding && <Alert>
             <ShieldAlert /><AlertTitle>可能向外部服务发送正文</AlertTitle>

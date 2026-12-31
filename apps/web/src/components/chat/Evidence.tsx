@@ -61,7 +61,11 @@ export function SourceList({ sources }: { sources: Sources }) {
   if (!sources.evidence.size) return null
   return <TraceCollapsible>
     <TraceCollapsibleTrigger>
-      <TraceLine><TraceIcon><BookOpen /></TraceIcon><TraceTitle>查看 {sources.evidence.size} 项来源</TraceTitle></TraceLine>
+      <TraceLine>
+        <TraceIcon><BookOpen /></TraceIcon>
+        <TraceTitle>查看来源</TraceTitle>
+        <TraceDescription>{sources.evidence.size} 项</TraceDescription>
+      </TraceLine>
     </TraceCollapsibleTrigger>
     <TraceCollapsibleContent>
       <Trace>
@@ -70,12 +74,22 @@ export function SourceList({ sources }: { sources: Sources }) {
             <button
               type="button"
               className="inline-flex max-w-full align-middle text-left"
-              aria-label={`查看原文 ${source.title}${source.page ? ` 第 ${source.page} 页` : ''}`}
+              aria-label={source.calculation
+                ? `查看计算依据，来源 ${source.ordinal}`
+                : `查看原文 ${source.title}${source.page ? ` 第 ${source.page} 页` : ''}`}
               onClick={() => sources.show(source)}
             >
               <TraceLine>
                 <TraceIcon>{source.calculation ? <Calculator /> : <FileText />}</TraceIcon>
-                <TraceTitle title={source.title}>{source.title}{source.page ? ` · 第 ${source.page} 页` : ''} · {source.calculation ? evidencePreview(source) : source.source}</TraceTitle>
+                <span className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <TraceTitle title={source.title}>{source.title}</TraceTitle>
+                    {!!source.page && <TraceDescription>第 {source.page} 页</TraceDescription>}
+                  </span>
+                  <TraceDescription className="min-w-0 shrink truncate text-xs sm:max-w-72" title={source.source}>
+                    {source.calculation ? evidencePreview(source) : source.source}
+                  </TraceDescription>
+                </span>
                 <TraceIcon><ChevronRight /></TraceIcon>
               </TraceLine>
             </button>
@@ -121,8 +135,8 @@ export function CalculationResults({sources,ids,hasTable}:{sources:Sources;ids:s
       <Citations ids={[source.id]} sources={sources} />
     </ResultTable>
     return <Button key={source.id} variant="outline" size="sm" className="self-start" onClick={()=>sources.show(source)}>
-      <Calculator data-icon="inline-start" />{cited.length ? '查看计算依据' : '查看本轮计算'} {source.ordinal}
-      {entry.table && ' · '+entry.table.rows.length+' 条记录'}
+      <Calculator data-icon="inline-start" />{cited.length ? '查看计算依据' : '查看本轮计算'}
+      {visible.length > 1 && <span className="ml-1 text-muted-foreground">来源 {source.ordinal}</span>}
     </Button>
   })
 }

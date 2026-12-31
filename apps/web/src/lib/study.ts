@@ -6,8 +6,10 @@ export const mcpNames: Record<NonNullable<McpServer['builtin']>,string> = {
 
 export const strategies: Record<Strategy, string> = { quality: '经营质量', trend: '趋势动量', stability: '稳健表现' }
 
+export const companyLimit = 20
+
 export function companyLimitIssue(count: number) {
-  return count > 20 ? '每次最多研究 20 家公司，请缩小范围。' : ''
+  return count > companyLimit ? `每次最多研究 ${companyLimit} 家公司，请缩小范围。` : ''
 }
 
 export function documentLimitIssue(study: Study, attachments = 0) {

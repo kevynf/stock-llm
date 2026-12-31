@@ -8,6 +8,7 @@ import { runPath } from '@/hooks/use-run-stream'
 import { notificationsQuery, type Notification } from '@/hooks/workspace-queries'
 import { resetKnowledgeCaches } from '@/hooks/use-documents'
 import { Trash } from '@/components/chat/WorkspaceFiles'
+import { StockLLMIcon } from '@/components/StockLLMIcon'
 import { ConfirmAction, RequestError } from '@/components/management/Management'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -136,7 +137,7 @@ export function WorkspaceSidebar({ page, chatId, threads, onNavigate }: SidebarP
       <SidebarHeader className="shrink-0">
         <div className="flex h-10 items-center justify-between gap-2">
           {!compact && <div className="flex min-w-0 items-center gap-2 p-2">
-            <img src="/brand-mark.svg" alt="" className="size-4 shrink-0" />
+            <StockLLMIcon aria-hidden="true" className="size-4 shrink-0" />
             <span className="truncate text-sm font-semibold">StockLLM</span>
           </div>}
           <SidebarTrigger size="icon" aria-expanded={!compact} aria-label={toggleLabel} title={toggleLabel} />
@@ -185,7 +186,10 @@ export function WorkspaceSidebar({ page, chatId, threads, onNavigate }: SidebarP
           </SidebarGroupContent>
         </SidebarGroup>}
         <SidebarGroup className="shrink-0 group-data-[collapsible=icon]:hidden">
-          <SidebarGroupLabel aria-live="polite">{filter ? `搜索结果 · ${chats.length}` : '最近对话'}</SidebarGroupLabel>
+          <SidebarGroupLabel className="gap-2" aria-live="polite">
+            {filter ? '搜索结果' : '最近对话'}
+            {filter && threads.isSuccess && <Badge variant="secondary">{chats.length} 条</Badge>}
+          </SidebarGroupLabel>
           <SidebarGroupContent>
             {threads.isPending && <Skeleton className="h-8" />}
             {threads.isError && <Button variant="outline" size="sm" onClick={() => void threads.refetch()}>重试加载对话</Button>}

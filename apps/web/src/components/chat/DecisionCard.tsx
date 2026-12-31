@@ -11,7 +11,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Item, ItemActions, ItemContent, ItemDescription, ItemFooter, ItemHeader, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
+import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
 import { AutomationChanges, AutomationFields, compareDrafts, normalizeDraft, schedule, useAutomationDraft } from './AutomationFields'
 import { mcpSummary, outputBudget, strategies } from '@/lib/study'
 
@@ -95,7 +95,9 @@ export function DecisionCard({ run, block, trial: savedTrial, onOpenChat }: Tria
     return <Trace>
       <TraceLine>
         <TraceIcon>{run.decision === 'approved' ? <Check /> : <X />}</TraceIcon>
-        <TraceTitle>{run.decision === 'approved' ? block.type === 'automation' ? `已创建自动化 · ${block.draft.name}` : '已保存偏好' : '已拒绝此请求'}</TraceTitle>
+        <TraceTitle>{run.decision === 'approved' ? block.type === 'automation' ? '已创建自动化' : '已保存偏好' : '已拒绝此请求'}</TraceTitle>
+        {run.decision === 'approved' && block.type === 'automation' &&
+          <TraceDescription className="min-w-0 shrink truncate" title={block.draft.name}>{block.draft.name}</TraceDescription>}
       </TraceLine>
     </Trace>
   }

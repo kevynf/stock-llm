@@ -4,6 +4,7 @@ import type { Run, RunInput, Study } from '@stockllm/contracts'
 import { documentAccept, documentIssue } from '@/hooks/use-documents'
 import { useSubmitStudy } from '@/hooks/use-submit-study'
 import { cn } from '@/lib/utils'
+import { StockLLMIcon } from '@/components/StockLLMIcon'
 import { RequestError } from '@/components/management/Management'
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment'
 import { Badge } from '@/components/ui/badge'
@@ -16,7 +17,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AutomationScope, useAutomationScope } from './AutomationFields'
-import { companyLimitIssue, documentLimitIssue, outputBudget, outputBudgetIssue, strategies } from '@/lib/study'
+import { companyLimit, companyLimitIssue, documentLimitIssue, outputBudget, outputBudgetIssue, strategies } from '@/lib/study'
 import { ContextFields, MarketFields, StrategyField } from './StudyFields'
 import { usePreferences, useSkills } from '@/hooks/use-preferences'
 import { StockPicker } from './StockPicker'
@@ -206,6 +207,7 @@ export function Composer({ chatId, automationId, initialIntent, initialCodes, la
 
   const scope = <>
     {!automation && <StockPicker mode={study.data_mode} single={intent === 'research'} codes={study.codes}
+      maxCompanies={intent === 'research' ? undefined : companyLimit}
       mcp={study.use_mcp ? study.mcp_scope : undefined} onChange={codes => change({ codes })}
       label={intent === 'screen' ? '筛选范围（可选）' : '研究股票'} />}
     {(intent === 'screen' || (automation && study.strategy)) && <StrategyField value={study.strategy ?? 'quality'} onChange={strategy => change({
@@ -218,7 +220,7 @@ export function Composer({ chatId, automationId, initialIntent, initialCodes, la
   return <div className={cn('mx-auto flex w-full min-w-0 shrink-0 flex-col gap-3 px-4 pb-4 sm:px-6',
     latest ? 'max-w-4xl' : welcome ? 'my-auto max-w-3xl py-8' : 'max-w-3xl pt-6 sm:pt-[min(8svh,5rem)]')}>
     {welcome && <div className="mb-3 flex flex-col items-center gap-4 text-center">
-      <img src="/brand-mark.svg" alt="" className="size-10" />
+      <StockLLMIcon aria-hidden="true" className="size-10" />
       <h2 className="text-2xl font-medium tracking-tight sm:text-3xl">今天想研究什么？</h2>
     </div>}
     {showDirect && <div className="mb-3 flex flex-col gap-2">

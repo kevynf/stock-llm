@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { PriceChart } from '@/components/PriceChart'
 import type { FollowUp } from '@/components/chat/Composer'
 import { Citations, type Sources } from '@/components/chat/Evidence'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
 import { isPersonal, tileLabel } from './catalog'
@@ -151,9 +151,12 @@ export function WidgetContent({tile,snapshot,expanded=false,onRangeChange}: {
 export function SaveWidget({tile}: {tile:TileDraft}) {
   const save = useChangeBoard(tile)
   return <div className="flex flex-wrap items-center gap-1">
-    {save.isSuccess ? <Button variant="link" size="xs" onClick={() => { window.location.hash = 'board' }}>
-      <Check data-icon="inline-start" />已存入抽屉 · 去看板
-    </Button> : <Button variant="ghost" size="xs" disabled={save.pending} onClick={() => save.mutate({tile})}
+    {save.isSuccess ? <>
+      <span role="status" className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <Check aria-hidden="true" className="size-3" />已存入抽屉
+      </span>
+      <a className={buttonVariants({variant:'link',size:'xs'})} href="#board">打开看板</a>
+    </> : <Button variant="ghost" size="xs" disabled={save.pending} onClick={() => save.mutate({tile})}
       title="保存查询配置，看板使用默认数据源刷新，对话保留当前快照">
       <Inbox data-icon="inline-start" />存入抽屉
     </Button>}

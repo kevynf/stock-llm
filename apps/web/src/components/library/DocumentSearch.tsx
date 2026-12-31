@@ -96,11 +96,16 @@ export function DocumentSearch({ onRead }: { onRead: (page: PageRef) => void }) 
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 truncate font-medium" title={hit.title}>{hit.title}</span>
               {hit.code && <Badge variant="outline">{hit.code}</Badge>}
-              {hit.document_id && <Button variant="outline" size="sm" onClick={() => {
-                if (hit.document_id) onRead({
-                  id: hit.document_id, title: hit.title, page: hit.page ?? 1, version: hit.version, text: hit.text,
-                })
-              }}><FileText data-icon="inline-start" />{hit.page ? `查看第 ${hit.page} 页` : '查看原文'}</Button>}
+              {!!hit.page && <span className="text-xs text-muted-foreground">第 {hit.page} 页</span>}
+              {hit.document_id && <Button variant="outline" size="sm"
+                aria-label={`查看原文 ${hit.title}${hit.page ? ` 第 ${hit.page} 页` : ''}`}
+                onClick={() => {
+                  if (hit.document_id) onRead({
+                    id: hit.document_id, title: hit.title, page: hit.page ?? 1, version: hit.version, text: hit.text,
+                  })
+                }}>
+                <FileText data-icon="inline-start" />查看原文
+              </Button>}
             </div>
             <p className="wrap-anywhere whitespace-pre-wrap">{hit.text}</p>
             <p className="text-xs text-muted-foreground wrap-anywhere">{hit.source} · {formatDataDate(hit.published_at, '公开日期未知')}{hit.version && ` · 版本 ${hit.version}`}</p>
